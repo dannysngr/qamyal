@@ -29,7 +29,7 @@ def virtual_output():
     """Устройство вывода — вход виртуального кабеля, или None."""
     com_init()
     for spk in sc.all_speakers():
-        if is_virtual_mic(spk.name):
+        if is_virtual_mic(spk.name, any_cable=False):
             return spk
     return None
 

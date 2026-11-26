@@ -564,14 +564,17 @@ def single_instance(path: Path) -> bool:
 # В программе созвона микрофоном выбирают другой конец кабеля («CABLE Output» / «BlackHole»).
 
 VIRTUAL_MIC = ("CABLE Input", "BlackHole")       # устройство вывода, в которое говорит переводчик
+VIRTUAL_ANY = ("VB-Audio", "BlackHole")          # любые виртуальные кабели: их звук запись не слушает
 VIRTUAL_MIC_HELP = {
     "win": ("VB-CABLE", "https://vb-audio.com/Cable/", "CABLE Output"),
     "mac": ("BlackHole 2ch", "https://existential.audio/blackhole/", "BlackHole 2ch"),
 }
 
 
-def is_virtual_mic(name: str) -> bool:
-    return any(v.lower() in str(name).lower() for v in VIRTUAL_MIC)
+def is_virtual_mic(name: str, any_cable: bool = True) -> bool:
+    """any_cable — любой виртуальный кабель (VB-Audio ставит ещё «CABLE In 16ch»); иначе — только тот,
+    чей выход выбирают микрофоном в программе созвона."""
+    return any(v.lower() in str(name).lower() for v in (VIRTUAL_ANY if any_cable else VIRTUAL_MIC))
 
 
 def virtual_mic_help() -> dict:
