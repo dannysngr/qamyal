@@ -70,6 +70,7 @@ DEFAULT_SETTINGS = {
     "live_lang": "ru",                       # язык разговора для живого текста: ru — GigaAM, auto или код — Whisper
     "live_translate": "",                    # субтитры: перевод живого текста на этот язык, пусто — без перевода
     "interpret_lang": "en",                  # перевод голосом в звонок — на какой язык
+    "interpret_voice": "",                   # каким голосом (voiceclone.voices): пусто — первый подходящий
     "rec_service": "skype",                  # через что созвон (см. SERVICES)
     "rec_screen": False,                     # писать экран вместе со звуком
     "rec_screen_quality": "normal",          # low | normal | high (screen.QUALITY)

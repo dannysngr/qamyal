@@ -6,20 +6,20 @@
   собеседники слышат вас как обычно;
 - пока клавиша нажата (правый Ctrl в Windows, правый Option на Mac, или кнопка в окне), ваш голос в звонок
   не идёт: его слушает GigaAM;
-- отпустили — фраза переводится (как субтитры, translate.py) и звучит в кабель голосом системы.
+- отпустили — фраза переводится (translate.py) и звучит в кабель выбранным голосом (voiceclone.py):
+  голос системы, голос Piper или «мой голос» — Piper, перекрашенный в ваш тембр.
 Кабеля нет — перевод звучит в динамиках: так можно проверить, как это работает."""
 import queue
-import tempfile
+import re
 import threading
 import time
-from pathlib import Path
-
 import numpy as np
 import soundcard as sc
 
 from common import load_settings
 from recorder import BLOCK, SR, com_init, level
-from sysdeps import IS_MAC, is_virtual_mic, talk_key_down, tts_voices, tts_wav
+import voiceclone
+from sysdeps import IS_MAC, is_virtual_mic, talk_key_down
 
 WAIT_TEXT = 10.0         # с — столько ждём, пока GigaAM дорасшифрует фразу после отпускания клавиши
 TAIL = 2.5               # с тишины после фразы: распознаватель берёт кусок от 2 с — по ней он понимает, что фраза кончилась
@@ -34,20 +34,13 @@ def virtual_output():
     return None
 
 
-# шуточные голоса macOS — для перевода в звонок не годятся
-NOVELTY = {"albert", "bad news", "bahh", "bells", "boing", "bubbles", "cellos", "good news", "jester", "organ",
-           "superstar", "trinoids", "whisper", "wobble", "zarvox", "junior", "ralph", "fred", "kathy"}
-PREFERRED = ("Samantha", "Daniel", "Anna", "Thomas", "Amélie", "Mónica", "Alice", "Yelda", "Tingting")
-
-
-def pick_voice(lang: str, voices: list = None) -> str:
-    voices = tts_voices() if voices is None else voices
-    fit = [v for v in voices if v["lang"].lower().startswith(lang.lower())
-           and v["name"].split(" (")[0].lower() not in NOVELTY]
-    for v in fit:
-        if v["name"].split(" (")[0] in PREFERRED:
-            return v["name"]
-    return fit[0]["name"] if fit else ""
+def pick_voice(lang: str, want: str = "", voices: list = None) -> str:
+    """id голоса для языка: выбранный, если он есть для этого языка; иначе первый обычный (не «мой голос»)."""
+    voices = voiceclone.voices(lang) if voices is None else voices
+    ids = [v["id"] for v in voices]
+    if want in ids:
+        return want
+    return next((i for i in ids if not i.startswith("mine:")), ids[0] if ids else "")
 
 
 class Interpreter:
@@ -72,7 +65,7 @@ class Interpreter:
 
     # ---------- управление ----------
 
-    def start(self, lang: str, mic_name: str = "") -> None:
+    def start(self, lang: str, mic_name: str = "", voice: str = "") -> None:
         from live import LiveProcess
         import translate
         with self.lock:
@@ -81,13 +74,14 @@ class Interpreter:
                     self.tr.close()
                     self.tr = translate.PhraseTranslator(lang)
                 self.lang = lang
-                self.voice = pick_voice(lang)
+                self.voice = pick_voice(lang, voice)
+                threading.Thread(target=self._warm, daemon=True).start()
                 return
             if not translate.available():
                 raise RuntimeError("Переводу нужен Claude Code или локальная модель (Настройки → «Кто делает итог»)")
-            voice = pick_voice(lang)
+            voice = pick_voice(lang, voice)
             if not voice:
-                raise RuntimeError(f"В системе нет голоса для языка «{translate.LANGS.get(lang, (lang, lang))[1]}»")
+                raise RuntimeError(f"Нет голоса для языка «{translate.LANGS.get(lang, (lang, lang))[1]}»")
             com_init()
             mic = sc.get_microphone(mic_name) if mic_name else sc.default_microphone()
             cable = virtual_output()
@@ -96,7 +90,7 @@ class Interpreter:
             self.out, self.jobs = queue.Queue(), queue.Queue()
             self.live = LiveProcess("ru")
             self.tr = translate.PhraseTranslator(lang)
-            threading.Thread(target=self._warm, daemon=True).start()      # Claude запускается ~6 с — заранее
+            threading.Thread(target=self._warm, daemon=True).start()      # Claude и голос загружаются заранее
             self.on = True
             self.threads = [threading.Thread(target=f, args=a, daemon=True) for f, a in
                             ((self._audio, (mic, cable)), (self._keys, ()), (self._work, ()))]
@@ -126,6 +120,7 @@ class Interpreter:
 
     def status(self) -> dict:
         return {"on": self.on, "lang": self.lang, "voice": self.voice, "cable": self.cable,
+                "voice_name": next((v["name"] for v in voiceclone.voices(self.lang) if v["id"] == self.voice), ""),
                 "talking": self.talking, "busy": self.busy, "error": self.error, "level": self.level,
                 "ready": bool(self.live and self.live.ready), "said": self.said[-6:],
                 "key": "правый Option" if IS_MAC else "правый Ctrl"}
@@ -134,6 +129,7 @@ class Interpreter:
 
     def _warm(self):
         try:
+            voiceclone.warm(self.voice)
             self.tr.warm()
         except Exception as e:  # noqa: BLE001
             self.error = f"Перевод: {str(e)[:160]}"
@@ -197,7 +193,9 @@ class Interpreter:
                 while self.live and self.live.done_t < b and time.time() < deadline:
                     time.sleep(0.1)
                 segs = self.live.segments if self.live else []
-                src = " ".join(s["text"] for s in segs if a - 0.05 <= s["t"] < b + TAIL and s.get("text")).strip()
+                # распознаватель начинает фразу чуть раньше речи (запас по краю) — допуск 1 с назад:
+                # прошлая фраза кончилась раньше, перед этой стоит TAIL тишины
+                src = " ".join(s["text"] for s in segs if a - 1.0 <= s["t"] < b + TAIL and s.get("text")).strip()
                 if not src:
                     continue
                 self.busy = "Перевожу…"
@@ -219,30 +217,71 @@ class Interpreter:
                 self.busy = ""
 
     def _say(self, text: str):
-        import soundfile as sf
-        with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "say.wav"
-            tts_wav(text, self.voice, path)
-            audio, sr = sf.read(str(path), dtype="float32")
-        if audio.ndim > 1:
-            audio = audio.mean(axis=1)
-        if sr != SR:
-            audio = np.interp(np.arange(0, len(audio), sr / SR), np.arange(len(audio)), audio).astype(np.float32)
-        for k in range(0, len(audio), BLOCK):
-            chunk = audio[k:k + BLOCK]
-            if len(chunk) < BLOCK:
-                chunk = np.pad(chunk, (0, BLOCK - len(chunk)))
-            self.out.put(chunk)
+        """Озвучить по предложениям: первое уже звучит, пока готовится следующее
+        («мой голос» на слабом компьютере готовится почти столько же, сколько звучит)."""
+        parts = [p for p in re.split(r"(?<=[.!?…])\s+", text) if p.strip()] or [text]
+        if self.voice.startswith("mine:"):           # перекраска идёт почти в реальном времени — куски короче
+            parts = [c for p in parts for c in split_long(p)]
+        for part in parts:
+            audio = voiceclone.speak(part, self.voice, SR)
+            peak = float(np.abs(audio).max()) if len(audio) else 0.0
+            if peak > 0.99:
+                audio = audio / peak * 0.95
+            for k in range(0, len(audio), BLOCK):
+                chunk = audio[k:k + BLOCK]
+                if len(chunk) < BLOCK:
+                    chunk = np.pad(chunk, (0, BLOCK - len(chunk)))
+                self.out.put(chunk.astype(np.float32))
+
+
+def split_long(sentence: str, limit: int = 60) -> list:
+    """Длинное предложение — на куски по запятым, не короче ~25 знаков: первый кусок зазвучит раньше."""
+    if len(sentence) <= limit:
+        return [sentence]
+    out, cur = [], ""
+    for piece in re.split(r"(?<=[,;:—])\s+", sentence):
+        cur = f"{cur} {piece}".strip()
+        if len(cur) >= 25:
+            out.append(cur)
+            cur = ""
+    if cur:
+        if out and len(cur) < 25:
+            out[-1] += " " + cur
+        else:
+            out.append(cur)
+    return out
+
+
+BUILD = {"on": False, "step": "", "pct": 0.0, "error": ""}     # сборка «моего голоса»
+
+
+def build_my_voice() -> None:
+    """Собрать ваш тембр в фоне (около минуты); ход — в BUILD."""
+    if BUILD["on"]:
+        return
+    BUILD.update(on=True, step="Ищу вашу речь в созвонах", pct=0.0, error="")
+
+    def run():
+        try:
+            voiceclone.build_my_voice(lambda step, pct: BUILD.update(step=step, pct=round(min(pct, 1.0), 2)))
+            voiceclone.piper_se(next(iter(voiceclone.piper_voices())))       # отпечаток Ryan — заранее
+        except Exception as e:  # noqa: BLE001 — показываем в окне
+            BUILD["error"] = str(e)[:200]
+        BUILD.update(on=False, step="", pct=1.0)
+    threading.Thread(target=run, daemon=True).start()
 
 
 def info() -> dict:
-    """Для окна: есть ли кабель и голоса, на какие языки можно говорить."""
+    """Для окна: есть ли кабель, на какие языки и какими голосами можно говорить, готов ли «мой голос»."""
     import translate
     from sysdeps import virtual_mic_help
     cable = virtual_output()
-    voices = tts_voices()
-    langs = [k for k in translate.LANGS if k != "ru" and pick_voice(k, voices)]
-    return {"cable": cable.name if cable else "", "help": virtual_mic_help(), "langs": langs,
-            "names": {k: v[1] for k, v in translate.LANGS.items()}, "translate": translate.available(),
-            "key": "правый Option" if IS_MAC else "правый Ctrl",
-            "lang": load_settings().get("interpret_lang") or "en"}
+    voices = {k: voiceclone.voices(k) for k in translate.LANGS if k != "ru"}
+    voices = {k: v for k, v in voices.items() if v}
+    s = load_settings()
+    return {"cable": cable.name if cable else "", "help": virtual_mic_help(), "langs": list(voices),
+            "voices": voices, "names": {k: v[1] for k, v in translate.LANGS.items()},
+            "translate": translate.available(), "key": "правый Option" if IS_MAC else "правый Ctrl",
+            "lang": s.get("interpret_lang") or "en", "voice": s.get("interpret_voice") or "",
+            "mine": voiceclone.my_voice_info(), "can_mine": voiceclone.converter_ready() and bool(voiceclone.piper_voices()),
+            "build": dict(BUILD)}

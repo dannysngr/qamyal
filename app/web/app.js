@@ -437,28 +437,60 @@ function interpretBox(el) {
     if (!st.on) {
       el.innerHTML = `<div class="interp"><div class="interp-head">${icon('call')}<b>Перевод голосом в звонок</b><span class="grow"></span>
           <select class="input sm" id="ipl" ${langs.length ? '' : 'disabled'}>${langs.map(k => `<option value="${k}" ${k === info.lang ? 'selected' : ''}>${esc(info.names[k])}</option>`).join('')}</select>
+          <select class="input sm" id="ipv" title="Каким голосом звучит перевод">${voiceOpts(info.lang)}</select>
           <button class="btn sm" id="ipon" ${langs.length && info.translate ? '' : 'disabled'}>Включить</button></div>
+        ${mineRow()}
         <div class="small muted tip">${!info.translate ? 'Переводу нужен Claude Code или локальная модель (Настройки → «Кто делает итог»).'
           : !langs.length ? 'В системе нет голосов для перевода вслух.'
           : info.cable ? `Держите <b>${esc(info.key)}</b> и говорите по-русски — собеседники услышат перевод. В программе созвона выберите микрофон <b translate="no">${esc(h.pick)}</b>.`
           : `Нет виртуального кабеля <b translate="no">${esc(h.name)}</b> · <span translate="no">${esc(h.url)}</span><br><span>Без кабеля перевод звучит только в ваших динамиках — для проверки.</span>`}</div></div>`;
-      $('#ipon', el).onclick = () => send({ on: true, lang: $('#ipl', el).value });
+      $('#ipl', el).onchange = e => { info.lang = e.target.value; draw(); };
+      $('#ipv', el).onchange = e => { info.voice = e.target.value; api('/api/settings', { interpret_voice: e.target.value }).catch(() => {}); };
+      $('#ipon', el).onclick = () => send({ on: true, lang: $('#ipl', el).value, voice: $('#ipv', el).value });
+      bindMine();
       return;
     }
     el.innerHTML = `<div class="interp on"><div class="interp-head">${icon('call')}<b>Перевод голосом</b>
         <span class="small muted">→ ${esc(info.names[st.lang] || st.lang)}${st.cable ? '' : ' · в динамики'}</span><span class="grow"></span>
+        <select class="input sm" id="ipv" title="Каким голосом звучит перевод">${voiceOpts(st.lang, st.voice)}</select>
         <button class="btn sm ghost" id="ipoff">Выключить</button></div>
       <button class="btn talk${st.talking ? ' on' : ''}" id="iptalk" ${st.ready ? '' : 'disabled'}>${icon('mic')}${!st.ready ? 'Загружаю распознавание…' : st.talking ? 'Говорите… отпустите — переведу' : `Держите и говорите · <kbd>${esc(st.key)}</kbd>`}</button>
       <div class="small muted" id="ipst">${st.error ? `<span style="color:var(--rec)">${esc(st.error)}</span>` : esc(st.busy || '')}</div>
       <div class="interp-said">${(st.said || []).slice().reverse().map(x => `<div><div class="small muted">${esc(x.src)}</div><div translate="no">${esc(x.tr)}</div></div>`).join('')}</div></div>`;
     $('#ipoff', el).onclick = () => send({ on: false });
+    $('#ipv', el).onchange = e => { info.voice = e.target.value; send({ on: true, lang: st.lang, voice: e.target.value }); };
     const b = $('#iptalk', el);
     const down = e => { e.preventDefault(); holding = true; api('/api/interpret', { talk: true }).then(poll).catch(fail); };
     const up = () => { if (!holding) return; holding = false; api('/api/interpret', { talk: false }).then(poll).catch(fail); };
     b.onpointerdown = down; b.onpointerup = up; b.onpointerleave = up;
   };
+  const voiceOpts = (lang, cur) => ((info.voices || {})[lang] || []).map(v =>
+    `<option value="${esc(v.id)}" ${v.id === (cur || info.voice) ? 'selected' : ''}>${esc(v.name)}</option>`).join('');
+  // «Мой голос»: Piper, перекрашенный в ваш тембр; тембр собирается из ваших реплик в созвонах
+  const mineRow = () => {
+    if (!info.can_mine) return '';
+    const b = info.build || {}, m = info.mine || {};
+    if (b.on) return `<div class="small muted">${icon('wave')} <span>Собираю ваш голос:</span> <span>${esc(b.step)}</span>… ${Math.round((b.pct || 0) * 100)}%</div>`;
+    return `<div class="small muted">${b.error ? `<span style="color:var(--rec)">${esc(b.error)}</span> ` : ''}${m.sec
+      ? `<span>«Мой голос» собран из ${m.sec} с вашей речи в созвонах.</span> <span>Он медленнее: каждое предложение готовится почти столько, сколько звучит.</span> <a href="#" id="ipmine">Пересобрать</a>`
+      : `<a href="#" id="ipmine">Сделать «мой голос»</a> <span>— перевод зазвучит вашим тембром. Qamyal возьмёт ваши реплики из записей «Созвон», около минуты.</span>`}</div>`;
+  };
+  const bindMine = () => {
+    const a = $('#ipmine', el);
+    if (a) a.onclick = e => { e.preventDefault(); api('/api/interpret', { build: true }).then(() => { info.build = { on: true, step: 'Ищу вашу речь в созвонах', pct: 0 }; draw(); building(); }).catch(fail); };
+  };
+  const building = async () => {                 // пока собирается — обновляем ход, потом список голосов
+    while (el.isConnected) {
+      await new Promise(r => setTimeout(r, 1000));
+      const r = await api('/api/interpret?info=1').catch(() => null);
+      if (!r) continue;
+      info = r.info;
+      if (!st.on) draw();
+      if (!info.build.on) { if (!info.build.error) toast('«Мой голос» готов — выберите его в списке голосов'); return; }
+    }
+  };
   const send = async body => {
-    try { st = await api('/api/interpret', body); if (body.lang) info.lang = body.lang; } catch (e) { fail(e); }
+    try { st = await api('/api/interpret', body); if (body.lang) info.lang = body.lang; if (body.voice) info.voice = body.voice; } catch (e) { fail(e); }
     draw();
   };
   let last = '';
@@ -467,7 +499,7 @@ function interpretBox(el) {
     busy = true;
     try {
       const r = await api('/api/interpret' + (info ? '' : '?info=1'));
-      if (r.info) info = r.info;
+      if (r.info) { info = r.info; if (info.build && info.build.on) building(); }
       const key = JSON.stringify({ ...r, level: 0, info: 0 });
       st = r;
       if (key !== last && !holding) { last = key; draw(); }

@@ -1184,7 +1184,7 @@ def settings_set():
     allowed = {"editor", "claude_model", "codex_model", "openai_url", "openai_model", "whisper", "user_name",
                "notify", "theme", "lang", "rec_source", "rec_live", "rec_service", "mic_device", "mini_top",
                "rec_screen", "rec_screen_quality", "rec_screen_monitor", "prompter",
-               "live_lang", "live_translate", "interpret_lang"}
+               "live_lang", "live_translate", "interpret_lang", "interpret_voice"}
     s.update({k: v for k, v in body().items() if k in allowed})
     save_settings(s)
     return {"settings": s}
@@ -1278,16 +1278,19 @@ def interpret_set():
         if "talk" in b:
             if interpreter:
                 interpreter.talk(bool(b["talk"]))
+        elif b.get("build"):                     # собрать «мой голос» из ваших реплик в созвонах
+            interpret.build_my_voice()
         elif b.get("on"):
             from components import speech_ready
             if not speech_ready():
                 bottle.abort(409, "Переводу голосом нужна модель GigaAM — установите её в «Настройках»")
             s = load_settings()
             lang = str(b.get("lang") or s.get("interpret_lang") or "en")
-            s["interpret_lang"] = lang
+            voice = str(b.get("voice") if "voice" in b else s.get("interpret_voice") or "")
+            s["interpret_lang"], s["interpret_voice"] = lang, voice
             save_settings(s)
             interpreter = interpreter or interpret.Interpreter()
-            interpreter.start(lang, s.get("mic_device", ""))
+            interpreter.start(lang, s.get("mic_device", ""), voice)
         elif interpreter:
             interpreter.stop()
     except bottle.HTTPError:

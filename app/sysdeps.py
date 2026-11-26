@@ -582,8 +582,20 @@ def virtual_mic_help() -> dict:
     return {"name": name, "url": url, "pick": pick}
 
 
+_voices_cache = [0.0, []]
+
+
 def tts_voices() -> list:
-    """Голоса системы для перевода вслух: [{"name", "lang"}] (lang — «en-US»)."""
+    """Голоса системы для перевода вслух: [{"name", "lang"}] (lang — «en-US»). Запоминаются на 10 минут:
+    спросить систему — это запуск PowerShell, около секунды."""
+    import time
+    if time.time() - _voices_cache[0] < 600:
+        return _voices_cache[1]
+    _voices_cache[:] = [time.time(), _tts_voices()]
+    return _voices_cache[1]
+
+
+def _tts_voices() -> list:
     if IS_WIN:
         ps = ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
               "$s.GetInstalledVoices() | ? Enabled | % { $_.VoiceInfo.Name + '|' + $_.VoiceInfo.Culture.Name }")
