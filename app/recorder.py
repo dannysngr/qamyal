@@ -14,7 +14,7 @@ import soundcard as sc   # импорт здесь, в главном поток
 import soundfile as sf
 
 from common import APP, INCOMING, PAUSE, SERVICES, create_job, load_settings, spawn_worker, write_json
-from sysdeps import IS_MAC, IS_WIN
+from sysdeps import IS_MAC, IS_WIN, is_virtual_mic
 
 SR = 16000
 BLOCK = 1600                     # 0.1 с
@@ -96,6 +96,7 @@ class Recorder:
         self.error = ""
         self.live = None
         self.prompter = None
+        self.subs = None
         self.speakers = None
         self.service = ""
         self.t0 = None              # якоря «секунда записи ↔ время на часах» (старт и после каждой паузы)
@@ -112,8 +113,10 @@ class Recorder:
     # ---------- управление ----------
 
     def start(self, source: str, name: str, live: bool, mic_name: str = "", speakers: int = 0,
-              service: str = "", screen: str = "", monitor: int = 0) -> None:
-        """screen — качество записи экрана (low | normal | high), пусто — без экрана."""
+              service: str = "", screen: str = "", monitor: int = 0, live_lang: str = "ru",
+              translate_to: str = "") -> None:
+        """screen — качество записи экрана (low | normal | high), пусто — без экрана.
+        live_lang — язык живого текста (ru — GigaAM, другой или auto — Whisper); translate_to — язык субтитров."""
         com_init()
         with self.lock:
             if self.state != "idle":
@@ -130,6 +133,8 @@ class Recorder:
             elif source in ("system", "both"):
                 # слушаем все устройства вывода: звонок может идти в гарнитуру, а не в основные динамики
                 for i, spk in enumerate(sc.all_speakers() or [sc.default_speaker()]):
+                    if is_virtual_mic(spk.name):        # туда говорит переводчик — это звук для звонка, не из него
+                        continue
                     try:
                         devs[f"system{i}"] = sc.get_microphone(id=str(spk.name), include_loopback=True)
                     except Exception:  # noqa: BLE001 — устройство без захвата звука просто пропускаем
@@ -159,7 +164,12 @@ class Recorder:
                 self._start_scout()
             if live:
                 from live import LiveProcess
-                self.live = LiveProcess()
+                self.live = LiveProcess(live_lang)
+                try:
+                    import translate
+                    self.subs = translate.Subtitles(self.live, translate_to if translate.available() else "")
+                except Exception:  # noqa: BLE001 — субтитры необязательны
+                    self.subs = None
                 try:                                 # суфлёр слушает живую расшифровку; он необязателен
                     import prompter
                     if prompter.available():
@@ -273,6 +283,7 @@ class Recorder:
                 self.last_job = job
                 self.live = None                 # процесс живой расшифровки завершён — его память вернулась системе
                 self.prompter = None
+                self.subs = None
             return job
 
     def _finish(self, discard: bool):
@@ -287,6 +298,8 @@ class Recorder:
         hints_log = self.path.with_suffix(".hints.jsonl")
         dom_log = self.path.with_suffix(".domscout.jsonl")
         hints = (self._quietly(self.prompter.stop) if self.prompter else None) or []
+        if self.subs:
+            self.subs.stop()
         live_segs = (self._quietly(self.live.stop) if self.live else None) or []
         PAUSE.unlink(missing_ok=True)
         job = None
@@ -505,19 +518,28 @@ class Recorder:
 
     # ---------- состояние для окна ----------
 
-    def status(self, live_from: int = 0) -> dict:
+    def set_translation(self, lang: str) -> None:
+        """Сменить язык субтитров посреди записи (пусто — не переводить)."""
+        if not self.subs:
+            raise RuntimeError("Субтитры работают только с живой расшифровкой")
+        self.subs.set_lang(lang)
+
+    def status(self, live_from: int = 0, live_rev: int = 0) -> dict:
         st = {"state": self.state, "elapsed": round(self.frames / SR, 1), "source": self.source,
               "name": self.name, "service": SERVICES.get(self.service, ""),
               "levels": self.levels, "marks": self.marks, "error": self.error,
               "live": bool(self.live), "screen": bool(self.screen and self.screen.alive()),
               "screen_on": bool(self.screen and self.screen.enabled)}
         if self.live:
-            st["live_segments"] = self.live.segments[live_from:]
-            st["live_from"] = live_from
+            st.update(self.live.changes(live_from, live_rev))
+            st["live_error"] = self.live.error
+            st["live_last"] = [s for s in self.live.segments[-6:] if s.get("text")][-2:]    # субтитры мини-окна
             st["live_lag"] = self.live.lag(self.frames / SR)
             st["live_ready"] = self.live.ready
         if self.prompter:
             st["prompter"] = self.prompter.status()
+        if self.subs:
+            st["subs"] = self.subs.status()
         if self.last_job is not None and self.state == "idle":
             from common import job_id
             st["last_job"] = job_id(self.last_job)

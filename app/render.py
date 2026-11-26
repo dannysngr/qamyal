@@ -171,6 +171,101 @@ def write_html(res: dict, path: Path, video: list = None, frames: list = None) -
         vmap=json.dumps(video or [])), encoding="utf-8")
 
 
+SRT_CHARS = 84           # знаков в одном субтитре — две строки по 42
+
+
+def _srt_time(sec: float) -> str:
+    ms = int(round(max(0.0, sec) * 1000))
+    return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+
+
+def _srt_pieces(text: str) -> list:
+    """Реплика → куски для субтитров: по предложениям, не длиннее SRT_CHARS, без разрыва слов."""
+    import re
+    out, cur = [], ""
+    for word in re.findall(r"\S+", text):
+        if cur and len(cur) + 1 + len(word) > SRT_CHARS:
+            out.append(cur)
+            cur = word
+        else:
+            cur = f"{cur} {word}" if cur else word
+            if cur.endswith((".", "!", "?", "…")) and len(cur) > SRT_CHARS // 2:
+                out.append(cur)
+                cur = ""
+    return out + ([cur] if cur else [])
+
+
+def write_srt(res: dict, path: Path) -> None:
+    """Субтитры ко звуку записи (запись.mp3): реплика делится на куски, время — по длине куска."""
+    turns = [t for t in res.get("turns") or [] if t.get("text")]
+    end_all = res.get("duration") or (turns[-1]["t"] + 10 if turns else 0)
+    blocks = []
+    for k, t in enumerate(turns):
+        nxt = turns[k + 1]["t"] if k + 1 < len(turns) else end_all
+        span = max(1.0, min(nxt - t["t"], len(t["text"]) / 12 + 2))      # не дольше, чем говорят ~12 знаков/с
+        pieces = _srt_pieces(t["text"])
+        total = sum(len(p) for p in pieces) or 1
+        at = t["t"]
+        for p in pieces:
+            dur = span * len(p) / total
+            blocks.append((at, at + dur, (f"{t['who']}: " if p is pieces[0] else "") + p))
+            at += dur
+    lines = []
+    for n, (a, b, text) in enumerate(blocks, 1):
+        lines += [str(n), f"{_srt_time(a)} --> {_srt_time(b)}", text, ""]
+    path.write_text("\n".join(lines), encoding="utf-8-sig")       # с BOM: так кириллицу понимают все плееры
+
+
+def _yaml(v) -> str:
+    return json.dumps(v, ensure_ascii=False)       # JSON — подмножество YAML: кавычки и списки без сюрпризов
+
+
+def write_md(res: dict, path: Path, job: dict = None) -> None:
+    """Markdown для заметок (Obsidian и т.п.) и для агентов: сведения о записи — в шапке (frontmatter)."""
+    job = job or {}
+    many = len(projects_of(res)) > 1
+    head = {"title": res.get("title", ""), "date": res.get("date", ""),
+            "duration": fmt_duration(res.get("duration", 0)), "participants": res.get("participants") or [],
+            "projects": projects_of(res), "service": job.get("service", ""), "source": "Qamyal",
+            "qamyal_id": job.get("id", "")}
+    out = ["---"] + [f"{k}: {_yaml(v)}" for k, v in head.items() if v not in ("", [], None)] + ["---", "",
+                                                                                              f"# {res.get('title', '')}", ""]
+    times = {"summary": res.get("summary_t") or [], "decisions": res.get("decisions_t") or []}
+    for title, key in (("Кратко", "summary"), ("Решения", "decisions")):
+        items = res.get(key) or []
+        if items:
+            out += [f"## {title}", ""]
+            for i, x in enumerate(items):
+                t = times[key][i] if i < len(times[key]) and isinstance(times[key][i], str) else ""
+                out.append(f"- {x}" + (f" `[{t}]`" if t else ""))
+            out.append("")
+    tasks = res.get("tasks") or []
+    if tasks:
+        out += ["## Задачи", ""]
+        for x in tasks:
+            t = x.get("t", "") if isinstance(x, dict) else ""
+            out.append(f"- [ ] {task_text(x, many)}" + (f" `[{t}]`" if t else ""))
+        out.append("")
+    for title, items in sections(res)[3:]:            # отмеченные моменты, кто сколько говорил
+        if items:
+            out += [f"## {title}", ""] + [f"- {x}" for x in items] + [""]
+    out += ["## Расшифровка", ""]
+    for t in res.get("turns") or []:
+        out += [f"**[{fmt_time(t['t'])}] {t['who']}:** {t['text']}", ""]
+    path.write_text("\n".join(out), encoding="utf-8")
+
+
+def export(job_dir: Path, res: dict, what: str) -> Path:
+    """Выгрузка рядом с Word: what — srt (субтитры) или md (Markdown). Возвращает путь к файлу."""
+    from common import read_job
+    path = job_dir / f"{file_base(res)}.{what}"
+    if what == "srt":
+        write_srt(res, path)
+    else:
+        write_md(res, path, read_job(job_dir))
+    return path
+
+
 def file_base(res: dict, what: str = "", limit: int = 70) -> str:
     """Имя файла: «2026-10-19 Замечания по тренажёру» (дата разговора + краткое название)."""
     import re

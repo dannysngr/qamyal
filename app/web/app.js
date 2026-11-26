@@ -413,6 +413,70 @@ const pickFiles = () => $('#filepick').click();
    ДИКТОФОН
    ===================================================================== */
 
+/** Языки живого текста: русский — GigaAM, остальные — Whisper (если скачан). */
+function liveLangOptions(cur, info) {
+  const opts = [['ru', 'Русский'], ['auto', 'Другой — узнать самому'], ...Object.entries(info.langs || {}).filter(([k]) => k !== 'ru')];
+  return opts.map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''} ${v !== 'ru' && !info.whisper ? 'disabled' : ''}>${esc(l)}${v !== 'ru' && v !== 'auto' ? ' · Whisper' : ''}</option>`).join('');
+}
+function trOptions(cur, info) {
+  return `<option value="">Без перевода</option>` + Object.entries(info.langs || {}).map(([v, l]) =>
+    `<option value="${v}" ${v === cur ? 'selected' : ''}>Перевод: ${esc(l)}</option>`).join('');
+}
+function liveLine(s) {
+  return `<span class="t">${fmtT(s.t)}</span><span><span class="lx">${esc(s.text)}</span>${s.tr ? `<span class="ltr" translate="no">${esc(s.tr)}</span>` : ''}</span>`;
+}
+
+/** «Перевод голосом в звонок»: включить, язык, кнопка «держите и говорите», последние фразы.
+ *  Сам опрашивает программу, пока его блок на странице. */
+function interpretBox(el) {
+  if (!el) return;
+  let info = null, st = { on: false }, holding = false, busy = false;
+  const draw = () => {
+    if (!info) return;
+    const langs = info.langs, h = info.help;
+    if (!st.on) {
+      el.innerHTML = `<div class="interp"><div class="interp-head">${icon('call')}<b>Перевод голосом в звонок</b><span class="grow"></span>
+          <select class="input sm" id="ipl" ${langs.length ? '' : 'disabled'}>${langs.map(k => `<option value="${k}" ${k === info.lang ? 'selected' : ''}>${esc(info.names[k])}</option>`).join('')}</select>
+          <button class="btn sm" id="ipon" ${langs.length && info.translate ? '' : 'disabled'}>Включить</button></div>
+        <div class="small muted tip">${!info.translate ? 'Переводу нужен Claude Code или локальная модель (Настройки → «Кто делает итог»).'
+          : !langs.length ? 'В системе нет голосов для перевода вслух.'
+          : info.cable ? `Держите <b>${esc(info.key)}</b> и говорите по-русски — собеседники услышат перевод. В программе созвона выберите микрофон <b translate="no">${esc(h.pick)}</b>.`
+          : `Нет виртуального кабеля <b translate="no">${esc(h.name)}</b> · <span translate="no">${esc(h.url)}</span><br><span>Без кабеля перевод звучит только в ваших динамиках — для проверки.</span>`}</div></div>`;
+      $('#ipon', el).onclick = () => send({ on: true, lang: $('#ipl', el).value });
+      return;
+    }
+    el.innerHTML = `<div class="interp on"><div class="interp-head">${icon('call')}<b>Перевод голосом</b>
+        <span class="small muted">→ ${esc(info.names[st.lang] || st.lang)}${st.cable ? '' : ' · в динамики'}</span><span class="grow"></span>
+        <button class="btn sm ghost" id="ipoff">Выключить</button></div>
+      <button class="btn talk${st.talking ? ' on' : ''}" id="iptalk" ${st.ready ? '' : 'disabled'}>${icon('mic')}${!st.ready ? 'Загружаю распознавание…' : st.talking ? 'Говорите… отпустите — переведу' : `Держите и говорите · <kbd>${esc(st.key)}</kbd>`}</button>
+      <div class="small muted" id="ipst">${st.error ? `<span style="color:var(--rec)">${esc(st.error)}</span>` : esc(st.busy || '')}</div>
+      <div class="interp-said">${(st.said || []).slice().reverse().map(x => `<div><div class="small muted">${esc(x.src)}</div><div translate="no">${esc(x.tr)}</div></div>`).join('')}</div></div>`;
+    $('#ipoff', el).onclick = () => send({ on: false });
+    const b = $('#iptalk', el);
+    const down = e => { e.preventDefault(); holding = true; api('/api/interpret', { talk: true }).then(poll).catch(fail); };
+    const up = () => { if (!holding) return; holding = false; api('/api/interpret', { talk: false }).then(poll).catch(fail); };
+    b.onpointerdown = down; b.onpointerup = up; b.onpointerleave = up;
+  };
+  const send = async body => {
+    try { st = await api('/api/interpret', body); if (body.lang) info.lang = body.lang; } catch (e) { fail(e); }
+    draw();
+  };
+  let last = '';
+  const poll = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const r = await api('/api/interpret' + (info ? '' : '?info=1'));
+      if (r.info) info = r.info;
+      const key = JSON.stringify({ ...r, level: 0, info: 0 });
+      st = r;
+      if (key !== last && !holding) { last = key; draw(); }
+    } catch { /* программа перезапускается */ } finally { busy = false; }
+  };
+  poll();
+  const id = setInterval(() => { if (!el.isConnected) return clearInterval(id); if (st.on || !info) poll(); }, 400);
+}
+
 function pageRec() {
   const gone = pageGuard();
   view.innerHTML = `<div class="page rec-page">
@@ -423,8 +487,9 @@ function pageRec() {
   </div>`;
   $('#upl').onclick = pickFiles;
   let cfg = { rec_source: 'mic', rec_live: true, rec_service: 'skype' }, services = {}, skypeProbe = false, scr = { supported: false, monitors: [] };
-  let mode = null, liveFrom = 0, marksN = -1, hintsN = -1, lastJob = null, sysHeard = Date.now();
-  api('/api/settings').then(r => { if (gone()) return; cfg = r.settings; services = r.services || {}; skypeProbe = !!r.skype_probe; scr = r.screen || scr; if (mode === 'idle') renderIdle(); }).catch(() => {});
+  let trInfo = { available: false, langs: {}, whisper: false };
+  let mode = null, liveFrom = 0, liveRev = 0, marksN = -1, hintsN = -1, lastJob = null, sysHeard = Date.now();
+  api('/api/settings').then(r => { if (gone()) return; cfg = r.settings; services = r.services || {}; skypeProbe = !!r.skype_probe; scr = r.screen || scr; trInfo = r.translate || trInfo; if (mode === 'idle') renderIdle(); }).catch(() => {});
 
   function renderIdle() {
     mode = 'idle';
@@ -448,7 +513,14 @@ function pageRec() {
       <div class="rec-go"><button class="bigbtn" id="go" title="Начать запись">${icon('mic')}</button>
         <div><div class="timer muted">00:00</div><div class="rec-state">Нажмите, чтобы начать запись</div></div></div>
       <div class="field"><label class="switch"><input type="checkbox" id="rlive" ${cfg.rec_live ? 'checked' : ''}><i></i>
-        <span>Живая расшифровка <span class="small muted tip">— текст появляется во время записи</span></span></label></div>
+        <span>Живая расшифровка <span class="small muted tip">— текст появляется во время записи</span></span></label>
+        <div class="live-opts" id="lopts" style="${cfg.rec_live ? '' : 'display:none'}">
+          <label class="lbl" for="llang">Язык разговора</label>
+          <select class="input" id="llang">${liveLangOptions(cfg.live_lang || 'ru', trInfo)}</select>
+          <label class="lbl" for="ltr">Субтитры</label>
+          <select class="input" id="ltr" ${trInfo.available ? '' : 'disabled title="Переводу нужен Claude Code или локальная модель"'}>${trOptions(cfg.live_translate || '', trInfo)}</select>
+          <div class="small muted tip" id="llhelp" style="grid-column:1/-1"></div>
+        </div></div>
       ${scr.supported ? `<div class="field"><label class="switch"><input type="checkbox" id="rscr" ${cfg.rec_screen ? 'checked' : ''}><i></i>
         <span>Записывать экран <span class="small muted tip">— презентации, показ экрана; получится видео</span></span></label>
         <div id="scrrow" style="margin-top:8px;${cfg.rec_screen ? '' : 'display:none'}">
@@ -458,6 +530,7 @@ function pageRec() {
           ${scr.monitors.length > 1 ? `<select class="input" id="smon" style="margin-top:8px">${scr.monitors.map((m, i) =>
             `<option value="${i}" ${i === (cfg.rec_screen_monitor || 0) ? 'selected' : ''}>${i ? 'Монитор ' + (i + 1) : 'Основной монитор'} · ${m.w}×${m.h}</option>`).join('')}</select>` : ''}
         </div></div>` : ''}
+      <div id="ipb"></div>
       ${lastJob ? `<div class="note" style="margin-top:12px">Запись сохранена и отправлена на расшифровку. <a href="#/job/${lastJob}">Открыть</a></div>` : ''}`;
     const help = {
       mic: 'Микрофон ноутбука — для разговоров вживую.',
@@ -478,8 +551,17 @@ function pageRec() {
     setSvc(cfg.rec_service);
     $('#svc').onchange = e => { setSvc(e.target.value); api('/api/settings', { rec_service: e.target.value }).catch(() => {}); };
     $$('#src button').forEach(b => b.onclick = () => { setSrc(b.dataset.v); api('/api/settings', { rec_source: b.dataset.v }).catch(() => {}); });
-    $('#rlive').onchange = e => api('/api/settings', { rec_live: e.target.checked }).catch(() => {});
-    if (ST && ST.speech === false) { $('#rlive').checked = false; $('#rlive').disabled = true; }
+    $('#rlive').onchange = e => { $('#lopts').style.display = e.target.checked ? '' : 'none'; api('/api/settings', { rec_live: e.target.checked }).catch(() => {}); };
+    const llHelp = v => {
+      const heavy = /large/.test(trInfo.whisper_model || '');
+      $('#llhelp').innerHTML = v === 'ru' ? '' : `<span>Живой текст на других языках распознаёт Whisper</span> <span translate="no">${esc(trInfo.whisper_model || '')}</span>.`
+        + (heavy ? ' <span>На слабом компьютере он заметно отстаёт от разговора — быстрее вариант small или base (Настройки → «Модели и дополнения»).</span>' : '');
+    };
+    llHelp(cfg.live_lang || 'ru');
+    $('#llang').onchange = e => { cfg.live_lang = e.target.value; llHelp(e.target.value); api('/api/settings', { live_lang: e.target.value }).catch(() => {}); };
+    $('#ltr').onchange = e => { cfg.live_translate = e.target.value; api('/api/settings', { live_translate: e.target.value }).catch(() => {}); };
+    if (ST && ST.speech === false) { $('#rlive').checked = false; $('#rlive').disabled = true; $('#lopts').style.display = 'none'; }
+    interpretBox($('#ipb'));
     if ($('#rscr')) {
       const sqHelp = {
         low: '720p, 5 кадров в секунду — хватает для слайдов. Около 100–150 МБ за час.',
@@ -507,7 +589,7 @@ function pageRec() {
         $('#go').disabled = true;
         await api('/api/rec/start', { source: cfg.rec_source, name: $('#rname').value, live: $('#rlive').checked, speakers, service: cfg.rec_service,
           screen: !!($('#rscr') && $('#rscr').checked), screen_quality: cfg.rec_screen_quality || 'normal', monitor: cfg.rec_screen_monitor || 0 });
-        liveFrom = 0; marksN = -1; hintsN = -1; lastJob = null;
+        liveFrom = 0; liveRev = 0; marksN = -1; hintsN = -1; lastJob = null;
         tick();
       } catch (e) { if ($('#go')) $('#go').disabled = false; fail(e); }
     };
@@ -561,10 +643,15 @@ function pageRec() {
     $('#rs').innerHTML = st.live
       ?`<div class="sufl" id="sf" hidden><div class="sufl-head">${icon('spark')}<b>Суфлёр</b><span class="small muted" id="sfp"></span>
            <span class="grow"></span><span class="small muted" id="sfs"></span></div><div class="sufl-list" id="sfl"></div></div>
-         <div class="live-head"><h2 style="margin:0">Живая расшифровка</h2><span class="grow"></span><span class="small muted" id="lag"></span></div>
+         <div class="live-head"><h2 style="margin:0">Живая расшифровка</h2><span class="grow"></span><span class="small muted" id="lag"></span>
+           <select class="input sm" id="trl" title="Субтитры: перевод живого текста" ${st.subs ? '' : 'hidden'}>${trOptions(st.subs ? st.subs.lang : '', trInfo)}</select></div>
+         <div class="small" id="lerr" style="color:var(--rec)"></div>
          <div class="live-text" id="lt"></div><div class="live-pending" id="lp"></div>`
       : `<h2>Живая расшифровка выключена</h2><div class="muted">Текст появится после остановки записи — в полной расшифровке.</div>`;
     if (both) $('#rm').classList.add('both');
+    if ($('#trl')) $('#trl').onchange = e => api('/api/rec/translate', { lang: e.target.value }).catch(fail);
+    $('#rm').insertAdjacentHTML('beforeend', '<div id="ipb"></div>');
+    interpretBox($('#ipb'));
   }
 
   async function stop(discard) {
@@ -588,7 +675,7 @@ function pageRec() {
   }
   async function tickOnce() {
     let st;
-    try { st = await api('/api/rec?from=' + liveFrom); } catch { return; }
+    try { st = await api('/api/rec?from=' + liveFrom + '&rev=' + liveRev); } catch { return; }
     if (gone()) return;
     const active = st.state === 'recording' || st.state === 'paused';
     if (!active) { if (mode !== 'idle') renderIdle(); return; }
@@ -622,13 +709,24 @@ function pageRec() {
     if (st.live && $('#lt')) {
       const lt = $('#lt');
       const atBottom = lt.scrollHeight - lt.scrollTop - lt.clientHeight < 40;
+      // уже показанные фразы, которые уточнили, перевели или слили с соседней, — меняем на месте
+      (st.live_patch || []).forEach(([i, s]) => {
+        const el = lt.querySelector(`.live-line[data-i="${i}"]`);
+        if (!el) return;
+        if (!s.text) el.remove();
+        else { el.innerHTML = liveLine(s); el.classList.toggle('fixed', !!s.fixed); }
+      });
       (st.live_segments || []).forEach((s, k) => {
-        if (st.live_from + k < liveFrom) return;      // эту фразу уже показали
-        lt.insertAdjacentHTML('beforeend', `<div class="live-line"><span class="t">${fmtT(s.t)}</span><span>${esc(s.text)}</span></div>`);
+        if (st.live_from + k < liveFrom || !s.text) return;      // эту фразу уже показали
+        lt.insertAdjacentHTML('beforeend', `<div class="live-line${s.fixed ? ' fixed' : ''}" data-i="${st.live_from + k}">${liveLine(s)}</div>`);
       });
       liveFrom = Math.max(liveFrom, st.live_from + (st.live_segments || []).length);
+      if (st.live_rev) liveRev = st.live_rev;
       if (atBottom) lt.scrollTop = lt.scrollHeight;
-      $('#lp').textContent = !st.live_ready ? 'Загружаю модель распознавания…' : st.state === 'recording' ? 'Слушаю…' : '';
+      $('#lerr').textContent = st.live_error || (st.subs && st.subs.error) || '';
+      if ($('#trl') && st.subs && document.activeElement !== $('#trl')) $('#trl').value = st.subs.lang;
+      $('#lp').textContent = !st.live_ready ? 'Загружаю модель распознавания…' : st.state === 'recording'
+        ? (st.subs && st.subs.busy ? 'Слушаю… · перевожу' : 'Слушаю…') : '';
       $('#lag').textContent = st.live_ready && st.live_lag > 4 ? `отстаёт на ${Math.round(st.live_lag)} с` : '';
     }
     const pr = st.prompter;
@@ -681,7 +779,9 @@ function pageMini() {
       <button class="btn" id="mmk" title="Отметить момент (M)" hidden>${icon('star')}</button>
       <button class="btn" id="mscr" hidden>${icon('screen')}</button>
       <button class="btn" id="mpz" hidden></button>
+      <button class="btn" id="msub" title="Субтитры" hidden>${icon('chat')}</button>
     </div>
+    <div class="mini-subs" id="msubs" hidden></div>
     <div class="mini-foot">
       <div class="mini-work" id="mw"></div>
       <button class="btn ghost mini-ic" id="mtop" title="Поверх всех окон">${icon('pin')}</button>
@@ -689,6 +789,7 @@ function pageMini() {
     <div class="bar" id="mbar"><i></i></div></div>`;
   const SRC = { mic: 'Разговор', both: 'Созвон', system: 'Звук ПК' };
   let state = '', busy = false, src = '', lastWork = '', screenOk = false, scrCfg = {}, hint = null;
+  let subsOn = store('mini-subs') === true, subsShown = false, lastSubs = '';
   const loadSrc = () => api('/api/settings').then(r => {
     const s = r.settings;
     screenOk = !!(r.screen && r.screen.supported);
@@ -718,6 +819,16 @@ function pageMini() {
       $('#mscr').classList.toggle('on', !!st.screen_on);
       $('#mscr').dataset.on = st.screen_on ? '1' : '';
       $('#mscr').title = st.screen_on ? 'Остановить запись экрана' : 'Записать экран';
+      $('#msub').hidden = !active || !st.live;
+      $('#msub').classList.toggle('on', subsOn);
+      const show = active && !!st.live && subsOn;
+      if (show !== subsShown) { subsShown = show; $('#msubs').hidden = !show; fit(true); }
+      if (show) {
+        const last = st.live_last || [];
+        const h = last.length ? last.map(x => `<div class="${x.tr ? 'tr' : ''}">${esc(x.tr || x.text)}</div>`).join('')
+          : `<div class="muted">${st.live_ready ? 'Слушаю…' : 'Загружаю модель распознавания…'}</div>`;
+        if (h !== lastSubs) { lastSubs = h; $('#msubs').innerHTML = h; }
+      }
       $('#mt').textContent = fmtT(active ? st.elapsed : 0);
       $('#mt').classList.toggle('muted', !active);
       $('#mst').innerHTML = st.error ? `<span style="color:var(--rec)">${esc(st.error)}</span>`
@@ -765,6 +876,7 @@ function pageMini() {
   $('#mscr').onclick = () => api('/api/rec/screen', { on: $('#mscr').dataset.on !== '1', ...scrCfg }).then(tick).catch(fail);
   $('#mpz').onclick = () => api('/api/rec/' + (state === 'paused' ? 'resume' : 'pause'), {}).then(tick).catch(fail);
   $('#mmain').onclick = () => miniAction('main').catch(fail);
+  $('#msub').onclick = () => { subsOn = !subsOn; store('mini-subs', subsOn); tick(); };
   $('#mw').onclick = () => { if (hint) miniAction('main').catch(fail); };    // подсказка целиком — в основном окне
   const showTop = on => {
     $('#mtop').classList.toggle('on', on);
@@ -781,12 +893,14 @@ function pageMini() {
   onLeave(() => document.removeEventListener('keydown', onKey));
   // Размер мини-окна постоянный: столько, сколько нужно содержимому. На Mac его задаёт оболочка;
   // в Windows рамку окна знает только страница — она и просит программу поставить нужный размер.
-  const W = 260, H = 88;
+  const W = 260, H0 = 88, SUBS = 64;
+  const H = () => H0 + (subsShown ? SUBS : 0);
   // /mini, открытый обычной вкладкой браузера (с адресной строкой), окном мини-окна не командует
   const appWin = () => !MAC_SHELL && outerHeight - innerHeight < 80;
   const fit = first => {                   // первый раз — всегда: программа заодно убирает растягивание
-    if (!appWin() || (!first && innerWidth === W && innerHeight === H)) return;
-    api('/api/mini', { size: [outerWidth - innerWidth + W, outerHeight - innerHeight + H] }).catch(() => {});
+    if (MAC_SHELL) { if (first) MAC_SHELL.postMessage({ do: 'height', h: H() }); return; }
+    if (!appWin() || (!first && innerWidth === W && innerHeight === H())) return;
+    api('/api/mini', { size: [outerWidth - innerWidth + W, outerHeight - innerHeight + H()] }).catch(() => {});
   };
   let fitT = 0;
   const onResize = () => { clearTimeout(fitT); fitT = setTimeout(fit, 300); };
@@ -999,7 +1113,7 @@ function jobProgress(id, data) {
         <div class="stages">${stages.map(([k, l]) => `<span class="${doneKeys.includes(k) ? 'done' : j.stage === k ? 'cur' : ''}">${l}</span>`).join('')}</div>
       </div>
       ${d.live && d.live.length ? `<div class="card"><h2>Черновик живой расшифровки</h2><div class="muted small tip" style="margin-bottom:8px">Это быстрый черновик, записанный во время разговора. Чистовой текст с именами появится после обработки.</div>
-        ${d.live.map(s => `<div class="live-line"><span class="t">${fmtT(s.t)}</span><span>${esc(s.text)}</span></div>`).join('')}</div>` : ''}
+        ${d.live.filter(s => s.text).map(s => `<div class="live-line">${liveLine(s)}</div>`).join('')}</div>` : ''}
     </div>`;
     if ($('#retry')) $('#retry').onclick = () => api(`/api/job/${id}/retry`, {}).then(() => toast('Снова в очереди')).catch(fail);
     if ($('#cl-login')) $('#cl-login').onclick = claudeLogin;
@@ -1294,6 +1408,8 @@ function jobDone(id, data, q) {
       <button class="btn sm ghost" data-a="redo" style="justify-content:flex-start">${icon('refresh')}Свести итог заново (после правки словаря)</button>
       <button class="btn sm ghost" data-a="rerun" style="justify-content:flex-start">${icon('wave')}Распознать заново (всё с нуля)</button>
       <button class="btn sm ghost" data-a="html" style="justify-content:flex-start">${icon('doc')}Страница для печати</button>
+      <button class="btn sm ghost" data-a="srt" style="justify-content:flex-start" title="Файл .srt к звуку записи — для плеера или видеоредактора">${icon('chat')}Субтитры (SRT)</button>
+      <button class="btn sm ghost" data-a="md" style="justify-content:flex-start" title="Файл .md: итог и расшифровка, сведения о записи — в шапке. Для Obsidian и ИИ-агентов">${icon('doc')}Markdown для заметок</button>
       <button class="btn sm ghost danger" data-a="delete" style="justify-content:flex-start">${icon('trash')}Удалить запись</button></div>`);
     p.style.left = Math.max(10, $('#bm').getBoundingClientRect().right - 290) + 'px';
     $$('[data-a]', p).forEach(b => b.onclick = async () => {
@@ -1301,6 +1417,7 @@ function jobDone(id, data, q) {
       const a = b.dataset.a;
       try {
         if (a === 'html') return api(`/api/job/${id}/open`, { what: 'html' });
+        if (a === 'srt' || a === 'md') { await api(`/api/job/${id}/open`, { what: a }); return toast(a === 'srt' ? 'Субтитры сохранены рядом с Word' : 'Markdown сохранён рядом с Word'); }
         if (a === 'undo') return undoLast();
         if (a === 'redo') { await api(`/api/job/${id}/redo`, {}); toast('Итог сводится заново — это несколько минут'); return route(); }
         if (a === 'rerun') {
@@ -1315,16 +1432,37 @@ function jobDone(id, data, q) {
   };
 
   /* --- правая колонка --- */
-  const list = (items, empty) => items && items.length ? `<ul>${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : `<div class="muted small">${empty}</div>`;
+  // где в разговоре это сказано: время от ИИ (summary_t, decisions_t, у задач t), а у старых записей —
+  // реплика, в которой больше всего тех же слов
+  const stem = w => w.toLowerCase().replace(/ё/g, 'е').slice(0, 5);
+  const wordsOf = x => (String(x).match(/[\p{L}\d]{4,}/gu) || []).map(stem);
+  const turnWords = turns.map((tu, i) => new Set([...wordsOf(tu.text), ...wordsOf((turns[i + 1] || {}).text || '')]));
+  function findPlace(text) {
+    const want = new Set(wordsOf(text));
+    if (want.size < 2) return null;
+    let best = null, score = 0;
+    turnWords.forEach((ws, i) => {
+      let hit = 0;
+      want.forEach(w => { if (ws.has(w)) hit++; });
+      if (hit / want.size > score) { score = hit / want.size; best = turns[i].t; }
+    });
+    return score >= 0.4 ? best : null;
+  }
+  function placeOf(text, t) {
+    const sec = typeof t === 'number' ? t : typeof t === 'string' && /^\d+:\d{2}(:\d{2})?$/.test(t.trim()) ? parseT(t.trim()) : NaN;
+    return sec >= 0 && sec <= dur + 5 ? sec : findPlace(text);
+  }
+  const placeLink = sec => sec == null ? '' : ` <a href="#" class="cite place" data-seek="${sec}" title="Перейти к этому месту разговора">${fmtT(sec)}</a>`;
+  const list = (items, empty, times) => items && items.length ? `<ul>${items.map((x, i) => `<li>${esc(x)}${placeLink(placeOf(x, (times || [])[i]))}</li>`).join('')}</ul>` : `<div class="muted small">${empty}</div>`;
   const tasks = (R.tasks || []).map((t, i) => ({ ...(typeof t === 'string' ? { what: t } : t), ...(data.tasks_state || [])[i] }));
   const total = (R.stats || []).reduce((a, s) => a + s.sec, 0) || 1;
   const recog = Object.values(data.recognized || {});
   $('#sc').innerHTML = `
-    <div class="card"><h2>Кратко</h2>${list(R.summary, 'Краткого содержания нет')}</div>
-    ${R.decisions && R.decisions.length ? `<div class="card"><h2>Решения</h2>${list(R.decisions)}</div>` : ''}
+    <div class="card"><h2>Кратко</h2>${list(R.summary, 'Краткого содержания нет', R.summary_t)}</div>
+    ${R.decisions && R.decisions.length ? `<div class="card"><h2>Решения</h2>${list(R.decisions, '', R.decisions_t)}</div>` : ''}
     ${tasks.length ? `<div class="card"><h2>Задачи</h2>${tasks.map((t, i) => `<label class="task${t.done ? ' done' : ''}">
         <input type="checkbox" data-k="${t.key || ''}" ${t.done ? 'checked' : ''}>
-        <div><div class="what">${esc(t.what)}</div><div class="who">${esc([t.who, t.when].filter(Boolean).join(' · '))}
+        <div><div class="what">${esc(t.what)}</div><div class="who">${esc([t.who, t.when].filter(Boolean).join(' · '))}${placeLink(placeOf(t.what, t.t))}
           ${PJ.length > 1 && t.project ? `<button class="projbtn" data-tp="${i}" title="Другой проект">${projChip(t.project)}</button>` : ''}</div></div></label>`).join('')}</div>` : ''}
     ${R.stats && R.stats.length ? `<div class="card"><h2>Кто сколько говорил</h2>${R.stats.map(s => `<div class="stat" style="--c:${col(s.who)}">
         <span>${esc(s.who)}</span><div class="bar"><i style="width:${s.sec * 100 / total}%"></i></div><span class="muted">${fmtDur(s.sec)}</span></div>`).join('')}
@@ -1341,7 +1479,14 @@ function jobDone(id, data, q) {
   function nearText(t) { const n = turns.reduce((b, x) => Math.abs(x.t - t) < Math.abs(b.t - t) ? x : b, turns[0]); return n ? `${n.who}: ${n.text.slice(0, 90)}…` : ''; }
   $('#sc').addEventListener('click', e => {
     const s = e.target.closest('[data-seek]');
-    if (s) { e.preventDefault(); audio.currentTime = +s.dataset.seek; audio.play(); }
+    if (!s) return;
+    e.preventDefault();
+    audio.currentTime = +s.dataset.seek;
+    audio.play();
+    if (filter) { filter = null; store('filter-' + id, null); renderTurns(); }
+    sync();
+    const el = $(`#tr .turn[data-i="${cur}"]`);
+    if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); }
   });
   $$('#sc [data-tp]').forEach(b => b.onclick = e => {
     e.preventDefault();

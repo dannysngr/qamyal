@@ -127,6 +127,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         }
         switch m["do"] as? String {
         case "open": openMini()
+        case "height":                                  // мини-окно с субтитрами выше, без них — как было
+            if let h = m["h"] as? Double, let w = mini, h >= 60, h <= 400 {
+                let top = w.frame.maxY                       // верхний край остаётся на месте
+                w.setContentSize(NSSize(width: 260, height: h))
+                w.setFrameTopLeftPoint(NSPoint(x: w.frame.minX, y: top))
+            }
         case "main":
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)

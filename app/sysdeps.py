@@ -115,6 +115,16 @@ def open_path(path: Path) -> None:
         subprocess.Popen(["xdg-open", str(path)])
 
 
+def reveal(path: Path) -> None:
+    """Показать файл в его папке, выделенным."""
+    if IS_WIN:
+        subprocess.Popen(["explorer", "/select,", str(path)])
+    elif IS_MAC:
+        subprocess.Popen(["/usr/bin/open", "-R", str(path)])
+    else:
+        subprocess.Popen(["xdg-open", str(Path(path).parent)])
+
+
 def open_console(args: list, title: str) -> None:
     """Видимое окно терминала с командой (например, вход в ChatGPT — пользователь видит, что происходит)."""
     if IS_WIN:
@@ -547,3 +557,84 @@ def single_instance(path: Path) -> bool:
         return False
     _locks.append(f)
     return True
+
+
+# ---------- перевод голосом в звонок ----------
+# Переведённая речь звучит в виртуальный кабель: VB-CABLE в Windows, BlackHole на Mac.
+# В программе созвона микрофоном выбирают другой конец кабеля («CABLE Output» / «BlackHole»).
+
+VIRTUAL_MIC = ("CABLE Input", "BlackHole")       # устройство вывода, в которое говорит переводчик
+VIRTUAL_MIC_HELP = {
+    "win": ("VB-CABLE", "https://vb-audio.com/Cable/", "CABLE Output"),
+    "mac": ("BlackHole 2ch", "https://existential.audio/blackhole/", "BlackHole 2ch"),
+}
+
+
+def is_virtual_mic(name: str) -> bool:
+    return any(v.lower() in str(name).lower() for v in VIRTUAL_MIC)
+
+
+def virtual_mic_help() -> dict:
+    name, url, pick = VIRTUAL_MIC_HELP["mac" if IS_MAC else "win"]
+    return {"name": name, "url": url, "pick": pick}
+
+
+def tts_voices() -> list:
+    """Голоса системы для перевода вслух: [{"name", "lang"}] (lang — «en-US»)."""
+    if IS_WIN:
+        ps = ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+              "$s.GetInstalledVoices() | ? Enabled | % { $_.VoiceInfo.Name + '|' + $_.VoiceInfo.Culture.Name }")
+        p = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, timeout=30, **HIDDEN)
+        out = p.stdout.decode("utf-8", "replace")
+        return [{"name": a, "lang": b} for a, b in (x.strip().split("|", 1) for x in out.splitlines() if "|" in x)]
+    if IS_MAC:
+        p = subprocess.run(["/usr/bin/say", "-v", "?"], capture_output=True, timeout=30)
+        out = []
+        for line in p.stdout.decode("utf-8", "replace").splitlines():
+            import re
+            m = re.match(r"(.+?)\s+([a-z]{2}_[A-Z]{2})\s+#", line)
+            if m:
+                out.append({"name": m.group(1).strip(), "lang": m.group(2).replace("_", "-")})
+        return out
+    return []
+
+
+def tts_wav(text: str, voice: str, path: Path) -> None:
+    """Текст → wav-файл голосом системы (16 кГц, моно)."""
+    if IS_WIN:
+        # текст — через stdin: в командной строке кавычки и переводы строк ломают PowerShell
+        ps = ("$OutputEncoding = [Console]::InputEncoding = [Text.Encoding]::UTF8; "
+              "Add-Type -AssemblyName System.Speech; $t = [Console]::In.ReadToEnd(); "
+              "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+              f"$s.SelectVoice('{voice.replace(chr(39), '')}'); "
+              "$f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, "
+              "[System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono); "
+              f"$s.SetOutputToWaveFile('{path}', $f); $s.Speak($t); $s.Dispose()")
+        p = subprocess.run(["powershell", "-NoProfile", "-Command", ps], input=text.encode("utf-8"),
+                           capture_output=True, timeout=60, **HIDDEN)
+    elif IS_MAC:
+        p = subprocess.run(["/usr/bin/say", "-v", voice, "-o", str(path), "--file-format=WAVE",
+                            "--data-format=LEI16@16000", "-f", "-"], input=text.encode("utf-8"),
+                           capture_output=True, timeout=60)
+    else:
+        raise RuntimeError("Голос системы здесь недоступен")
+    if p.returncode or not Path(path).exists():
+        raise RuntimeError((p.stderr.decode("utf-8", "replace") or "голос системы не ответил").strip()[:200])
+
+
+def talk_key_down() -> bool:
+    """Нажата ли клавиша «говорить переводом»: правый Ctrl в Windows, правый Option на Mac."""
+    import ctypes
+    if IS_WIN:
+        return bool(ctypes.windll.user32.GetAsyncKeyState(0xA3) & 0x8000)        # VK_RCONTROL
+    if IS_MAC:
+        global _cg
+        if _cg is None:
+            _cg = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+            _cg.CGEventSourceKeyState.restype = ctypes.c_bool
+            _cg.CGEventSourceKeyState.argtypes = [ctypes.c_int32, ctypes.c_uint16]
+        return bool(_cg.CGEventSourceKeyState(1, 61))      # kCGEventSourceStateHIDSystemState, kVK_RightOption
+    return False
+
+
+_cg = None

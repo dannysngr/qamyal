@@ -27,6 +27,7 @@ bottle.BaseRequest.MEMFILE_MAX = 64 * 1024 * 1024
 app = bottle.Bottle()
 rec = Recorder()
 dictation = Dictation()
+interpreter = None              # перевод голосом в звонок (interpret.Interpreter) — создаётся при первом включении
 last_ping = [time.time()]
 _cache = {}
 _spawned = [0.0]
@@ -733,6 +734,13 @@ def job_action(jid, action):
         voices.save_db({k: v for k, v in db.items() if v["jobs"]})
     elif action == "open":
         what = body().get("what", "folder")
+        if what in ("srt", "md"):              # выгрузка: файл рядом с Word, показываем его в папке
+            res = read_json(d / "черновики" / "итог.json")
+            if not res:
+                bottle.abort(409, "Запись ещё не готова")
+            from sysdeps import reveal
+            reveal(render.export(d, res, what))
+            return {"ok": True}
         target = d / "видео.mp4" if what == "video" else render.outputs(d).get(what, d)
         open_path(target)
     ensure_worker()
@@ -1133,7 +1141,16 @@ def settings_get():
     return {"settings": s, "devices": devs, "codex": codex_status(s), "services": SERVICES,
             "skype_probe": IS_WIN,                 # подсказки Skype для бизнеса есть только в Windows
             "screen": {"supported": screen_supported(), "monitors": screen_monitors()},
+            "translate": translate_info(),
             "paths": {"jobs": str(JOBS), "root": str(APP.parent)}}
+
+
+def translate_info() -> dict:
+    """Для окна: можно ли переводить и на какие языки; есть ли Whisper для живого текста на других языках."""
+    import translate
+    from live import live_whisper
+    return {"available": translate.available(), "langs": {k: v[1] for k, v in translate.LANGS.items()},
+            "whisper": bool(live_whisper()), "whisper_model": Path(live_whisper()).name.split("faster-whisper-")[-1]}
 
 
 @app.post("/api/codex-login")
@@ -1166,7 +1183,8 @@ def settings_set():
     s = load_settings()
     allowed = {"editor", "claude_model", "codex_model", "openai_url", "openai_model", "whisper", "user_name",
                "notify", "theme", "lang", "rec_source", "rec_live", "rec_service", "mic_device", "mini_top",
-               "rec_screen", "rec_screen_quality", "rec_screen_monitor", "prompter"}
+               "rec_screen", "rec_screen_quality", "rec_screen_monitor", "prompter",
+               "live_lang", "live_translate", "interpret_lang"}
     s.update({k: v for k, v in body().items() if k in allowed})
     save_settings(s)
     return {"settings": s}
@@ -1221,7 +1239,62 @@ def open_folder():
 
 @app.get("/api/rec")
 def rec_status():
-    return rec.status(int(request.query.get("from", 0) or 0))
+    return rec.status(int(request.query.get("from", 0) or 0), int(request.query.get("rev", 0) or 0))
+
+
+@app.post("/api/rec/translate")
+def rec_translate():
+    """Язык субтитров посреди записи; пусто — не переводить."""
+    lang = str(body().get("lang") or "")
+    s = load_settings()
+    s["live_translate"] = lang
+    save_settings(s)
+    if rec.state in ("recording", "paused"):
+        try:
+            rec.set_translation(lang)
+        except RuntimeError as e:
+            bottle.abort(409, str(e))
+    return rec.status()
+
+
+# ---------- перевод голосом в звонок ----------
+
+@app.get("/api/interpret")
+def interpret_state():
+    import interpret
+    st = interpreter.status() if interpreter else {"on": False}
+    if request.query.get("info"):
+        st["info"] = interpret.info()
+    return st
+
+
+@app.post("/api/interpret")
+def interpret_set():
+    """{on, lang} — включить или выключить перевод голосом; {talk: true|false} — кнопка «говорить переводом»."""
+    global interpreter
+    import interpret
+    b = body()
+    try:
+        if "talk" in b:
+            if interpreter:
+                interpreter.talk(bool(b["talk"]))
+        elif b.get("on"):
+            from components import speech_ready
+            if not speech_ready():
+                bottle.abort(409, "Переводу голосом нужна модель GigaAM — установите её в «Настройках»")
+            s = load_settings()
+            lang = str(b.get("lang") or s.get("interpret_lang") or "en")
+            s["interpret_lang"] = lang
+            save_settings(s)
+            interpreter = interpreter or interpret.Interpreter()
+            interpreter.start(lang, s.get("mic_device", ""))
+        elif interpreter:
+            interpreter.stop()
+    except bottle.HTTPError:
+        raise
+    except Exception as e:  # noqa: BLE001 — нет голоса, кабеля, микрофона — показываем в окне
+        bottle.abort(500, str(e))
+    return interpreter.status() if interpreter else {"on": False}
 
 
 @app.post("/api/rec/<action:re:start|pause|resume|mark|note|stop|screen>")
@@ -1236,7 +1309,9 @@ def rec_action(action):
             quality = b.get("screen_quality", s["rec_screen_quality"])
             rec.start(b.get("source", s["rec_source"]), b.get("name", ""), live,
                       s.get("mic_device", ""), int(b.get("speakers") or 0), b.get("service", s["rec_service"]),
-                      screen=quality if shot else "", monitor=int(b.get("monitor", s["rec_screen_monitor"]) or 0))
+                      screen=quality if shot else "", monitor=int(b.get("monitor", s["rec_screen_monitor"]) or 0),
+                      live_lang=str(b.get("live_lang", s["live_lang"]) or "ru"),
+                      translate_to=str(b.get("translate", s["live_translate"]) or ""))
         elif action == "pause":
             rec.pause()
         elif action == "resume":

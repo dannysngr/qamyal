@@ -67,6 +67,9 @@ DEFAULT_SETTINGS = {
     "rec_source": "mic",                     # mic | system | both
     "rec_live": True,                        # живая расшифровка во время записи
     "prompter": True,                        # суфлёр: подсказки на вопросы во время записи (нужны живая расшифровка и Claude)
+    "live_lang": "ru",                       # язык разговора для живого текста: ru — GigaAM, auto или код — Whisper
+    "live_translate": "",                    # субтитры: перевод живого текста на этот язык, пусто — без перевода
+    "interpret_lang": "en",                  # перевод голосом в звонок — на какой язык
     "rec_service": "skype",                  # через что созвон (см. SERVICES)
     "rec_screen": False,                     # писать экран вместе со звуком
     "rec_screen_quality": "normal",          # low | normal | high (screen.QUALITY)

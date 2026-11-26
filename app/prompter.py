@@ -103,7 +103,8 @@ def _mcp_config() -> str:
     return str(cfg)
 
 
-def ask_claude(system: str, prompt: str, tools: bool = False, timeout: int = 120) -> str:
+def ask_claude(system: str, prompt: str, tools: bool = False, timeout: int = 120, model: str = "") -> str:
+    """model — своя модель для быстрых вызовов (перевод — haiku); пусто — модель из настроек."""
     s = load_settings()
     exe = find_claude(s)
     if not exe:
@@ -112,8 +113,8 @@ def ask_claude(system: str, prompt: str, tools: bool = False, timeout: int = 120
            "--strict-mcp-config", "--system-prompt", system]
     if tools:
         cmd += ["--mcp-config", _mcp_config(), "--allowedTools", ",".join(TOOLS)]
-    if s.get("claude_model"):
-        cmd += ["--model", s["claude_model"]]
+    if model or s.get("claude_model"):
+        cmd += ["--model", model or s["claude_model"]]
     p = subprocess.run(cmd, input=prompt.encode("utf-8"), capture_output=True, cwd=APP / "editor_cwd",
                        timeout=timeout, **HIDDEN)
     try:
