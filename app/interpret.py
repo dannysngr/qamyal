@@ -22,7 +22,7 @@ from recorder import BLOCK, SR, com_init, level
 from sysdeps import IS_MAC, is_virtual_mic, talk_key_down, tts_voices, tts_wav
 
 WAIT_TEXT = 10.0         # с — столько ждём, пока GigaAM дорасшифрует фразу после отпускания клавиши
-TAIL = 2.0               # с тишины после фразы: по ней распознаватель понимает, что фраза кончилась
+TAIL = 2.5               # с тишины после фразы: распознаватель берёт кусок от 2 с — по ней он понимает, что фраза кончилась
 
 
 def virtual_output():
@@ -68,6 +68,7 @@ class Interpreter:
         self.out = queue.Queue()         # озвученный перевод — кусками по BLOCK
         self.jobs = queue.Queue()        # фразы на перевод, по порядку
         self.threads = []
+        self.tr = None
 
     # ---------- управление ----------
 
@@ -76,6 +77,9 @@ class Interpreter:
         import translate
         with self.lock:
             if self.on:
+                if lang != self.lang:
+                    self.tr.close()
+                    self.tr = translate.PhraseTranslator(lang)
                 self.lang = lang
                 self.voice = pick_voice(lang)
                 return
@@ -91,6 +95,8 @@ class Interpreter:
             self.error, self.busy, self.said, self.t = "", "", [], 0.0
             self.out, self.jobs = queue.Queue(), queue.Queue()
             self.live = LiveProcess("ru")
+            self.tr = translate.PhraseTranslator(lang)
+            threading.Thread(target=self._warm, daemon=True).start()      # Claude запускается ~6 с — заранее
             self.on = True
             self.threads = [threading.Thread(target=f, args=a, daemon=True) for f, a in
                             ((self._audio, (mic, cable)), (self._keys, ()), (self._work, ()))]
@@ -109,6 +115,8 @@ class Interpreter:
             live, self.live = self.live, None
         if live:
             live.stop()
+        if self.tr:
+            self.tr.close()
 
     def talk(self, on: bool) -> None:
         """Начать или закончить фразу для перевода (клавиша или кнопка в окне)."""
@@ -124,6 +132,11 @@ class Interpreter:
 
     # ---------- потоки ----------
 
+    def _warm(self):
+        try:
+            self.tr.warm()
+        except Exception as e:  # noqa: BLE001
+            self.error = f"Перевод: {str(e)[:160]}"
 
     def _audio(self, mic, cable):
         """Микрофон → (распознаватель, пока говорите переводом | кабель, пока нет). Озвученный перевод → кабель."""
@@ -172,7 +185,6 @@ class Interpreter:
             time.sleep(0.04)
 
     def _work(self):
-        import translate
         while True:
             job = self.jobs.get()
             if job is None or not self.on:
@@ -180,7 +192,8 @@ class Interpreter:
             a, b = job
             try:
                 self.busy = "Распознаю…"
-                deadline = time.time() + WAIT_TEXT
+                t0 = time.time()
+                deadline = t0 + WAIT_TEXT
                 while self.live and self.live.done_t < b and time.time() < deadline:
                     time.sleep(0.1)
                 segs = self.live.segments if self.live else []
@@ -188,12 +201,17 @@ class Interpreter:
                 if not src:
                     continue
                 self.busy = "Перевожу…"
-                text = translate.translate([src], self.lang)[0]
+                t1 = time.time()
+                text = self.tr(src)
                 if not text:
                     continue
                 self.busy = "Говорю…"
+                t2 = time.time()
                 self._say(text)
-                self.said.append({"at": time.time(), "src": src, "tr": text})
+                t3 = time.time()
+                # сколько заняли этапы — видно в окне: распознавание, перевод, голос
+                self.said.append({"at": t3, "src": src, "tr": text,
+                                  "sec": [round(t1 - t0, 1), round(t2 - t1, 1), round(t3 - t2, 1)]})
                 self.error = ""
             except Exception as e:  # noqa: BLE001 — одна фраза не перевелась — следующие пойдут
                 self.error = f"Перевод: {str(e)[:160]}"

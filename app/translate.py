@@ -55,6 +55,113 @@ def translate(lines: list, lang: str, timeout: int = 60) -> list:
     return out + [""] * (len(lines) - len(out))
 
 
+PHRASE_SYSTEM = """Ты — синхронный переводчик на рабочем созвоне. Каждое сообщение пользователя — его фраза по-русски из автоматического распознавания речи (бывают ошибки — исправляй по смыслу). Переведи её на {lang} так, как сказал бы это человек вслух: естественно, коротко, без канцелярита. Учитывай предыдущие фразы — это один разговор. Ответь только переводом, без кавычек, пояснений и вариантов."""
+
+
+class ClaudeStream:
+    """Claude Code, который не закрывается между фразами: запуск (~6 с) — один раз, при включении.
+    Перевод забираем сразу, как пришёл ответ: после него Claude Code ещё 2–3 с пишет служебную
+    сводку хода — её не ждём. Каждые MAX_TURNS фраз начинаем заново, чтобы разговор не разрастался."""
+
+    MAX_TURNS = 40
+
+    def __init__(self, system: str):
+        self.system = system
+        self.proc, self.turns = None, 0
+        self.texts = None
+        self.lock = threading.Lock()
+
+    def start(self):
+        import queue
+        import subprocess
+        from common import APP, find_claude
+        from sysdeps import HIDDEN
+        s = load_settings()
+        exe = find_claude(s)
+        if not exe:
+            raise RuntimeError("нет Claude Code")
+        self.close()
+        cwd = APP / "editor_cwd"
+        cwd.mkdir(exist_ok=True)
+        self.proc = subprocess.Popen(
+            [exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+             "--tools", "", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands",
+             "--model", "haiku", "--settings", json.dumps({"disableAllHooks": True, "alwaysThinkingEnabled": False}),
+             "--system-prompt", self.system],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=cwd, **HIDDEN)
+        self.turns = 0
+        self.texts = queue.Queue()
+        threading.Thread(target=self._read, args=(self.proc, self.texts), daemon=True).start()
+
+    def _read(self, proc, texts):
+        for line in proc.stdout:
+            try:
+                m = json.loads(line)
+            except ValueError:
+                continue
+            if m.get("type") == "assistant":
+                text = "".join(b.get("text", "") for b in m.get("message", {}).get("content") or []
+                               if isinstance(b, dict) and b.get("type") == "text").strip()
+                if text:
+                    texts.put(text)
+            elif m.get("type") == "result" and m.get("is_error"):
+                texts.put(RuntimeError(str(m.get("result"))[:200]))
+        texts.put(None)                                   # процесс закрылся
+
+    def ask(self, text: str, timeout: float = 30) -> str:
+        import queue
+        with self.lock:
+            if not self.proc or self.proc.poll() is not None or self.turns >= self.MAX_TURNS:
+                self.start()
+            self.turns += 1
+            msg = {"type": "user", "message": {"role": "user", "content": text}}
+            try:
+                self.proc.stdin.write((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
+                self.proc.stdin.flush()
+                out = self.texts.get(timeout=timeout)
+            except (OSError, queue.Empty) as e:
+                self.close()
+                raise RuntimeError(f"переводчик не ответил: {e}")
+            if out is None or isinstance(out, Exception):
+                self.close()
+                raise RuntimeError(str(out) if out else "переводчик закрылся")
+            return out
+
+    def close(self):
+        p, self.proc = self.proc, None
+        if p and p.poll() is None:
+            try:
+                p.stdin.close()
+                p.wait(timeout=3)
+            except Exception:  # noqa: BLE001
+                p.kill()
+
+
+class PhraseTranslator:
+    """Перевод одной фразы за другой (перевод голосом): Claude Code — постоянным процессом,
+    локальная модель или Codex — обычным вызовом."""
+
+    def __init__(self, lang: str):
+        self.lang = lang
+        self.stream = None
+        if load_settings().get("editor") == "claude":
+            self.stream = ClaudeStream(PHRASE_SYSTEM.format(lang=LANGS.get(lang, (lang,))[0]))
+
+    def warm(self):
+        """Запустить заранее — пока человек только включает перевод."""
+        if self.stream and not self.stream.proc:
+            self.stream.start()
+
+    def __call__(self, text: str) -> str:
+        if self.stream:
+            return self.stream.ask(text)
+        return translate([text], self.lang)[0]
+
+    def close(self):
+        if self.stream:
+            self.stream.close()
+
+
 class Subtitles:
     """Переводит фразы живой расшифровки по мере появления. Перевод кладёт в саму фразу (поле tr),
     уточнённые фразы переводит заново. Язык можно сменить посреди записи; пусто — не переводить."""
