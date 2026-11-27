@@ -473,7 +473,8 @@ function interpretBox(el) {
     if (b.on) return `<div class="small muted">${icon('wave')} <span>Собираю ваш голос:</span> <span>${esc(b.step)}</span>… ${Math.round((b.pct || 0) * 100)}%</div>`;
     return `<div class="small muted">${b.error ? `<span style="color:var(--rec)">${esc(b.error)}</span> ` : ''}${m.sec
       ? `<span>«Мой голос» собран из ${m.sec} с вашей речи в созвонах.</span> <span>Он медленнее: каждое предложение готовится почти столько, сколько звучит.</span> <a href="#" id="ipmine">Пересобрать</a>`
-      : `<a href="#" id="ipmine">Сделать «мой голос»</a> <span>— перевод зазвучит вашим тембром. Qamyal возьмёт ваши реплики из записей «Созвон», около минуты.</span>`}</div>`;
+      : `<a href="#" id="ipmine">Сделать «мой голос»</a> <span>— перевод зазвучит вашим тембром. Qamyal возьмёт ваши реплики из записей «Созвон», около минуты.</span>`}</div>${info.rvc
+      ? `<div class="small muted"><span>«Мой голос RVC» — модель, обученная на вашей речи: похож на вас точнее всех, но на слабом компьютере фраза готовится в полтора раза дольше, чем звучит.</span></div>` : ''}`;
   };
   const bindMine = () => {
     const a = $('#ipmine', el);

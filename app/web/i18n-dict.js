@@ -728,6 +728,8 @@ const I18N_ROWS = [
   ['— перевод зазвучит вашим тембром. Qamyal возьмёт ваши реплики из записей «Созвон», около минуты.', '— the translation will sound in your timbre. Qamyal takes your lines from “Call” recordings, about a minute.', '— гоч шун озаца хезар бу. Qamyal «Звонк» дӀаяздаршкара шун дешнаш эцар ду, минот гергга.'],
   ['«Мой голос» готов — выберите его в списке голосов', '“My voice” is ready — pick it in the voice list', '«Сан аз» кийча бу — аьзнийн могӀамехь харжа'],
   ['Мой голос (на основе {x})', 'My voice (based on {x})', 'Сан аз ({x} буха тӀехь)'],
+  ['Мой голос RVC (на основе {x})', 'My voice RVC (based on {x})', 'Сан аз RVC ({x} буха тӀехь)'],
+  ['«Мой голос RVC» — модель, обученная на вашей речи: похож на вас точнее всех, но на слабом компьютере фраза готовится в полтора раза дольше, чем звучит.', '“My voice RVC” is a model trained on your speech: the closest to you, but on a slow computer a phrase takes one and a half times longer to prepare than to play.', '«Сан аз RVC» — хьан къамелах Ӏамийна модель: хьуна уггаре а тера бу, амма гӀийла компьютерехь фраза йоккхуш цуьнан хан цхьа ах сов дукха йоьду.'],
   ['Ищу вашу речь в созвонах', 'Looking for your speech in calls', 'Звонкашкахь шун къамел лоьхуш'],
   ['Слушаю «{x}»', 'Listening to “{x}”', '«{x}» ладоьгӀуш'],
   ['Считаю тембр', 'Computing the timbre', 'Тембр лоруш'],

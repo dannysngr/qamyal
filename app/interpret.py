@@ -40,7 +40,7 @@ def pick_voice(lang: str, want: str = "", voices: list = None) -> str:
     ids = [v["id"] for v in voices]
     if want in ids:
         return want
-    return next((i for i in ids if not i.startswith("mine:")), ids[0] if ids else "")
+    return next((i for i in ids if not i.startswith(("mine:", "rvc:"))), ids[0] if ids else "")
 
 
 class Interpreter:
@@ -220,7 +220,7 @@ class Interpreter:
         """Озвучить по предложениям: первое уже звучит, пока готовится следующее
         («мой голос» на слабом компьютере готовится почти столько же, сколько звучит)."""
         parts = [p for p in re.split(r"(?<=[.!?…])\s+", text) if p.strip()] or [text]
-        if self.voice.startswith("mine:"):           # перекраска идёт почти в реальном времени — куски короче
+        if self.voice.startswith(("mine:", "rvc:")):     # перекраска идёт почти в реальном времени — куски короче
             parts = [c for p in parts for c in split_long(p)]
         for part in parts:
             audio = voiceclone.speak(part, self.voice, SR)
@@ -284,4 +284,5 @@ def info() -> dict:
             "translate": translate.available(), "key": "правый Option" if IS_MAC else "правый Ctrl",
             "lang": s.get("interpret_lang") or "en", "voice": s.get("interpret_voice") or "",
             "mine": voiceclone.my_voice_info(), "can_mine": voiceclone.converter_ready() and bool(voiceclone.piper_voices()),
+            "rvc": bool(voiceclone.rvc_model()),
             "build": dict(BUILD)}

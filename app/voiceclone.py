@@ -4,7 +4,9 @@
 - Ваш тембр — «отпечаток» голоса, который считается один раз из ваших реплик в созвонах (левый канал
   стереозаписи — ваш микрофон; берём только куски, где собеседников не слышно). Хранится в Голоса/,
   как и остальные голоса, — личное, в репозиторий не попадает.
-- Во время перевода речь Piper перекрашивается в ваш тембр (OpenVoice V2, app/openvoice)."""
+- Во время перевода речь Piper перекрашивается в ваш тембр (OpenVoice V2, app/openvoice).
+- «Мой голос RVC» — точнее, но медленнее: речь Piper переделывает модель RVC, обученная на вашей речи
+  (app/rvc; модель — Голоса/rvc/*.pth и признаки.npy, ContentVec и RMVPE — models/rvc)."""
 import json
 import subprocess
 import threading
@@ -21,10 +23,14 @@ OV_DIR = MODELS / "openvoice"
 MY_SE = ROOT / "Голоса" / "мой-тембр.pt"
 MY_INFO = ROOT / "Голоса" / "мой-тембр.json"
 OV_SR = 22050
+RVC_DIR = ROOT / "Голоса" / "rvc"
+RVC_BASE = MODELS / "rvc" / "rvc" / "models"
+RVC_SHIFT = -3            # полутонов: Ryan выше вашего голоса (на −3 сходство с вами наибольшее)
 WANT_SEC = 120.0          # столько вашей речи берём для тембра
 CLIP = (2.0, 12.0)        # куски такой длины (с)
 
 _lock = threading.Lock()
+_rvc_lock = threading.Lock()   # модель RVC одна — загрузка и фразы по очереди
 _cache = {}
 
 
@@ -242,10 +248,30 @@ def _my_se():
     return _cache["my"]
 
 
+# ---------- RVC ----------
+
+def rvc_model():
+    """Модель RVC вашего голоса (самая свежая .pth) или None, если её нет или не хватает файлов."""
+    pth = max(RVC_DIR.glob("*.pth"), key=lambda f: f.stat().st_mtime, default=None)
+    need = (RVC_DIR / "признаки.npy", RVC_BASE / "predictors" / "rmvpe.pt",
+            RVC_BASE / "embedders" / "contentvec" / "pytorch_model.bin")
+    return pth if pth and all(f.exists() for f in need) else None
+
+
+def _rvc():
+    pth = rvc_model()
+    with _rvc_lock:
+        if _cache.get("rvc_path") != pth:
+            from rvc import Voice
+            _cache["rvc"] = Voice(pth, RVC_DIR / "признаки.npy", RVC_BASE)
+            _cache["rvc_path"] = pth
+        return _cache["rvc"]
+
+
 # ---------- для переводчика ----------
 
 def voices(lang: str) -> list:
-    """Голоса для языка: [{"id", "name"}]. id: "sys:<имя голоса системы>", "piper:<имя>", "mine:<имя>"."""
+    """Голоса для языка: [{"id", "name"}]. id: "sys:<имя голоса системы>", "piper:<имя>", "mine:<имя>", "rvc:<имя>"."""
     from sysdeps import tts_voices
     out = []
     for name, _ in piper_voices().items():
@@ -253,6 +279,8 @@ def voices(lang: str) -> list:
             out.append({"id": f"piper:{name}", "name": name.capitalize()})
             if converter_ready() and MY_SE.exists():
                 out.append({"id": f"mine:{name}", "name": f"Мой голос (на основе {name.capitalize()})"})
+            if rvc_model():
+                out.append({"id": f"rvc:{name}", "name": f"Мой голос RVC (на основе {name.capitalize()})"})
     sys_v = [v for v in tts_voices() if v["lang"].lower().startswith(lang.lower())
              and v["name"].split(" (")[0].lower() not in NOVELTY]
     sys_v.sort(key=lambda v: v["name"].split(" (")[0] not in PREFERRED)
@@ -269,13 +297,15 @@ PREFERRED = ("Samantha", "Daniel", "Anna", "Thomas", "Amélie", "Mónica", "Alic
 def warm(voice_id: str) -> None:
     """Загрузить модели заранее — при включении перевода, а не на первой фразе."""
     kind, _, name = voice_id.partition(":")
-    if kind in ("piper", "mine"):
+    if kind in ("piper", "mine", "rvc"):
         _piper(name)
+    if kind == "rvc":
+        _rvc()
     if kind == "mine":
         _converter()
         piper_se(name)
         _my_se()
-    if kind in ("piper", "mine"):
+    if kind in ("piper", "mine", "rvc"):
         speak("Hello, this is a test.", voice_id)       # первый проход модели в разы медленнее — делаем его сейчас
 
 
@@ -297,4 +327,8 @@ def speak(text: str, voice_id: str, out_sr: int = 16000) -> np.ndarray:
     if kind == "mine":
         audio = convert(resample(audio, sr, OV_SR), piper_se(name), _my_se())
         sr = OV_SR
+    elif kind == "rvc":
+        v = _rvc()
+        with _rvc_lock:
+            audio, sr = v.convert(audio, sr, shift=RVC_SHIFT), v.sr
     return resample(audio, sr, out_sr)
