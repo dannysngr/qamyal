@@ -25,6 +25,11 @@ GIGAAM_URL = "https://cdn.chatwm.opensmodel.sberdevices.ru/GigaAM"
 GIGAAM_SHA256 = {"v3_e2e_rnnt.ckpt": "f60c62fe45902d967000770a12f260de7c5ac4d4b8e5e852f1df8c548e3958b5",
                  "v3_e2e_rnnt_tokenizer.model": "828c12c991019eef952a960661f25a92d6ad279591e2ea466b4aeddf1d20a18a"}
 SHERPA = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
+# голоса для перевода голосом (voiceclone.py): Piper Ryan и перекраска OpenVoice V2 (ревизия закреплена)
+PIPER_RYAN = "vits-piper-en_US-ryan-medium"
+OV_URL = "https://huggingface.co/myshell-ai/OpenVoiceV2/resolve/f36e7edfe1684461a8343844af60babc2efbb727/converter"
+OV_SHA256 = {"checkpoint.pth": "9652c27e92b6b2a91632590ac9962ef7ae2b712e5c5b7f4c34ec55ee2b37ab9e",
+             "config.json": "9dfff60350b8c63f2c664efd92a61b2516efb22671466960f0e5dfebd881fa47"}
 SPEECH_MODULES = ["torch", "torchaudio", "gigaam", "faster_whisper", "sherpa_onnx", "sentencepiece"]
 
 # parts — что именно скачивается: пользователь должен видеть, что ставит к себе (размеры — сколько качается)
@@ -60,6 +65,16 @@ INFO = {
                   {"name": "Codex",
                    "what": "программа OpenAI: краткое содержание, решения, задачи; получает только текст, не звук",
                    "size": "", "from": "chatgpt.com"}]},
+    "voices": {"title": "Голоса для перевода голосом", "size": "≈ 195 МБ", "need": False,
+               "about": "Мужской английский голос Ryan и «Мой голос» — перевод звучит вашим тембром. "
+                        "Без них перевод в звонок говорит голосами системы. Нужно «Распознавание речи».",
+               "parts": [
+                   {"name": "Piper Ryan (en_US, medium)",
+                    "what": "английский мужской голос: говорит перевод прямо на компьютере",
+                    "size": "≈ 64 МБ", "from": "github.com/k2-fsa/sherpa-onnx"},
+                   {"name": "OpenVoice V2 — перекраска тембра",
+                    "what": "делает «Мой голос»: перекрашивает Ryan в ваш тембр; ваша речь никуда не уходит",
+                    "size": "131 МБ", "from": "huggingface.co/myshell-ai"}]},
     "browser": {"title": "Расширение для Chrome — кто говорит в созвонах", "size": "", "need": False,
                 "about": "Для созвонов в браузере: Телемост, Zoom, Teams, Google Meet, МТС Линк, Битрикс24. "
                          "Подсказывает Qamyal, кто сейчас говорит, — расшифровка подписывается именами из созвона.",
@@ -164,11 +179,18 @@ def whisper_ready() -> bool:
     return whisper_downloaded(whisper_model())
 
 
+def voices_ready() -> bool:
+    return (MODELS / "tts" / PIPER_RYAN / "en_US-ryan-medium.onnx").exists() and \
+        all((MODELS / "openvoice" / f).exists() for f in OV_SHA256)
+
+
 def ready(cid: str) -> bool:
     if cid == "speech":
         return speech_ready()
     if cid == "whisper":
         return whisper_ready()
+    if cid == "voices":
+        return voices_ready()
     if cid == "browser":
         return time.time() - (read_json(EXT_SEEN, {}) or {}).get("seen", 0) < 30 * 86400
     if cid == "codex":
@@ -597,6 +619,43 @@ def install_whisper(job: Job) -> None:
     use_whisper(key)                              # скачали — значит, этот вариант и нужен
 
 
+def install_voices(job: Job) -> None:
+    """Piper Ryan (архив sherpa-onnx, вместе с espeak-ng-data) и перекраска OpenVoice V2 (сверяется по SHA-256)."""
+    import hashlib
+    import shutil
+    import tarfile
+    if not _has_modules():
+        raise RuntimeError("Сначала скачайте «Распознавание речи и голосов» — голосам нужны его библиотеки.")
+    tts = MODELS / "tts"
+    if not (tts / PIPER_RYAN / "en_US-ryan-medium.onnx").exists():
+        url = f"{SHERPA}/tts-models/{PIPER_RYAN}.tar.bz2"
+        arc = tts / f"{PIPER_RYAN}.tar.bz2"
+        job.step("Голос Ryan", _head_size(url))
+        fetch(job, url, arc)
+        job.step("Распаковываю голос Ryan")
+        tmp = tts / (PIPER_RYAN + ".part")
+        shutil.rmtree(tmp, ignore_errors=True)
+        with tarfile.open(arc) as t:
+            t.extractall(tmp, filter="data")
+        shutil.rmtree(tts / PIPER_RYAN, ignore_errors=True)
+        (tmp / PIPER_RYAN).replace(tts / PIPER_RYAN)       # папка появляется целиком
+        shutil.rmtree(tmp, ignore_errors=True)
+        arc.unlink()
+    ov = MODELS / "openvoice"
+    todo = [f for f in OV_SHA256 if not (ov / f).exists()]
+    if todo:
+        sizes = {f: _head_size(f"{OV_URL}/{f}") for f in todo}
+        job.step("Перекраска тембра OpenVoice", sum(sizes.values()))
+        for f in todo:
+            part = ov / (f + ".dl")
+            fetch(job, f"{OV_URL}/{f}", part, sizes[f])
+            with part.open("rb") as h:
+                if hashlib.file_digest(h, "sha256").hexdigest() != OV_SHA256[f]:
+                    part.unlink()
+                    raise RuntimeError("OpenVoice скачался с ошибкой. Нажмите «Скачать» ещё раз.")
+            part.replace(ov / f)
+
+
 def main(cid: str, model: str = "") -> None:
     try:
         import truststore                         # сертификаты системы: Python от uv своих не везёт
@@ -605,7 +664,7 @@ def main(cid: str, model: str = "") -> None:
         pass
     job = Job(cid, model)
     try:
-        {"speech": install_speech, "whisper": install_whisper, "claude": install_claude}[cid](job)
+        {"speech": install_speech, "whisper": install_whisper, "claude": install_claude, "voices": install_voices}[cid](job)
         job.st.update(state="done", step="", error="")
     except Exception as e:  # noqa: BLE001 — показываем в окне
         job.st.update(state="error", error=str(e)[:400] or e.__class__.__name__)

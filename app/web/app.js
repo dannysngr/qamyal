@@ -468,7 +468,7 @@ function interpretBox(el) {
     `<option value="${esc(v.id)}" ${v.id === (cur || info.voice) ? 'selected' : ''}>${esc(v.name)}</option>`).join('');
   // «Мой голос»: Piper, перекрашенный в ваш тембр; тембр собирается из ваших реплик в созвонах
   const mineRow = () => {
-    if (!info.can_mine) return '';
+    if (!info.can_mine) return `<div class="small muted">${icon('download')} <span>Голос Ryan и «Мой голос» (ваш тембр) — скачайте в Настройках: «Голоса для перевода голосом».</span></div>`;
     const b = info.build || {}, m = info.mine || {};
     if (b.on) return `<div class="small muted">${icon('wave')} <span>Собираю ваш голос:</span> <span>${esc(b.step)}</span>… ${Math.round((b.pct || 0) * 100)}%</div>`;
     return `<div class="small muted">${b.error ? `<span style="color:var(--rec)">${esc(b.error)}</span> ` : ''}${m.sec

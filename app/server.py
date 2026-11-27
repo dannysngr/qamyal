@@ -295,7 +295,7 @@ def components_get():
     return components.status()
 
 
-@app.post("/api/components/<cid:re:speech|whisper|claude|codex>")
+@app.post("/api/components/<cid:re:speech|whisper|claude|codex|voices>")
 def components_start(cid):
     import components
     try:
@@ -305,7 +305,7 @@ def components_start(cid):
     return components.status()
 
 
-@app.post("/api/components/<cid:re:speech|whisper|claude>/cancel")
+@app.post("/api/components/<cid:re:speech|whisper|claude|voices>/cancel")
 def components_cancel(cid):
     import components
     try:

@@ -175,17 +175,17 @@ def _decode(path: Path, ch: int) -> np.ndarray:
     return np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
 
 
-def my_clips(progress=None) -> list:
+def my_clips(progress=None, want: float = WANT_SEC, max_jobs: int = 12) -> list:
     """Ваши чистые куски речи из созвонов: микрофон говорит, звук компьютера молчит."""
     from faster_whisper.vad import VadOptions, get_speech_timestamps
     clips, total = [], 0.0
     jobs = [(d, j) for d, j in list_jobs() if j.get("status") == "done" and j.get("recorded") == "both"]
-    for n, (d, j) in enumerate(jobs[:12]):
+    for n, (d, j) in enumerate(jobs[:max_jobs]):
         src = next((p for p in (d / "черновики").glob("исходник.*")), None)
         if not src:
             continue
         if progress:
-            progress(f"Слушаю «{j.get('name', '')}»", total / WANT_SEC)
+            progress(f"Слушаю «{j.get('name', '')}»", total / want)
         try:
             mic, sysa = _decode(src, 0), _decode(src, 1)
         except (subprocess.CalledProcessError, OSError):
@@ -203,7 +203,7 @@ def my_clips(progress=None) -> list:
                 continue
             clips.append(mic[a:b] / max(1e-3, np.abs(mic[a:b]).max()) * 0.9)
             total += sec
-            if total >= WANT_SEC:
+            if total >= want:
                 return clips
     return clips
 
