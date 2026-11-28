@@ -102,7 +102,7 @@ def prepare(work: Path, base: Path) -> None:
     torch.set_num_threads(max(1, (os.cpu_count() or 2)))
     hubert = _contentvec(base / "embedders" / "contentvec")
     rmvpe = RMVPE0Predictor(str(base / "predictors" / "rmvpe.pt"), device="cpu")
-    bank, k = [], 0
+    bank, k, voiced = [], 0, []
     with torch.inference_mode():
         for i, f in enumerate(clips):
             a, sr = sf.read(str(f), dtype="float32", always_2d=True)
@@ -121,11 +121,15 @@ def prepare(work: Path, base: Path) -> None:
                 np.savez(data / f"{k:05d}.npz", wav=p.astype(np.float32), feats=feats.astype(np.float32),
                          pitch=_coarse(f0), pitchf=f0)
                 bank.append(feats.astype(np.float32))
+                voiced.append(f0[f0 > 0])
                 k += 1
             st.update(done=i + 1)
     if k < BATCH * 3:
         raise RuntimeError("Слишком мало речи для обучения")
     np.save(work / "признаки.npy", np.concatenate(bank))
+    # обычная высота голоса — по ней перевод подстраивает высоту голоса Piper к вашей
+    (work / "голос.json").write_text(json.dumps({"f0": round(float(np.median(np.concatenate(voiced))), 1)}),
+                                     encoding="utf-8")
     st.update(stage="prepared", pieces=k)
 
 

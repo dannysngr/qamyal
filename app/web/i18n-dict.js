@@ -764,4 +764,11 @@ const I18N_ROWS = [
   ['Мало вашей чистой речи в созвонах: нашлось {n} мин, нужно хотя бы {m} (записи «Созвон», где собеседников в этот момент не слышно)', 'Not enough of your clean speech in calls: found {n} min, at least {m} needed (“Call” recordings where the others are silent at that moment)', 'Звонкашкахь хьан цӀена къамел кӀезиг ду: {n} минот карийна, {m} мукъне еза («Звонк» дӀаяздарш, кхиверш оцу хенахь ца хеза)'],
   ['Обучение не продвигается — подробности в Голоса/rvc-обучение/log.txt', 'Training is not progressing — details in Голоса/rvc-обучение/log.txt', 'Ӏамор хьалха ца долу — мадарра Голоса/rvc-обучение/log.txt чохь'],
   ['Обучение остановлено.', 'Training stopped.', 'Ӏамор сецна.'],
+  ['Скачиваю голос {x}…', 'Downloading the {x} voice…', '{x} аз чудоккхуш ву…'],
+  ['Для этого языка есть голос {x} — с ним перевод звучит и «Моим голосом».', 'There is a {x} voice for this language — with it the translation can also sound in “My voice”.', 'Кху маттана {x} аз ду — цуьнца гочдар «Сан озаца» а хезар ду.'],
+  ['Скачать (≈ 60 МБ)', 'Download (≈ 60 MB)', 'Чудаккха (≈ 60 МБ)'],
+  ['Голос {x}', '{x} voice', '{x} аз'],
+  ['Распаковываю голос {x}', 'Unpacking the {x} voice', '{x} аз схьадосту'],
+  ['Голос {x} скачался с ошибкой. Нажмите «Скачать» ещё раз.', 'The {x} voice downloaded with an error. Press “Download” again.', '{x} аз гӀалатца чуяьлла. «Чудаккха» юха таӀа.'],
+  ['Для этого языка нет голоса Piper', 'There is no Piper voice for this language', 'Кху маттана Piper аз дац'],
 ];

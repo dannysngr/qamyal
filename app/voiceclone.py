@@ -26,7 +26,10 @@ MY_INFO = ROOT / "Голоса" / "мой-тембр.json"
 OV_SR = 22050
 RVC_DIR = ROOT / "Голоса" / "rvc"
 RVC_BASE = MODELS / "rvc" / "rvc" / "models"
-RVC_SHIFT = -3            # полутонов: Ryan выше вашего голоса (на −3 сходство с вами наибольшее)
+RVC_SHIFT = -3            # полутонов, если высота голоса модели неизвестна (Ryan → голос Дэни: так сходство наибольшее)
+RVC_F0 = RVC_DIR / "piper-f0.json"      # обычная высота каждого голоса Piper (считается один раз)
+RVC_LIFT = 1.5           # полутона выше вашей обычной высоты: так сходство наибольшее (Ryan → Дэни: −4,5 → −3)
+COUNT = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10. 11, 12, 13, 14, 15."   # цифры читает голос любого языка
 WANT_SEC = 120.0          # столько вашей речи берём для тембра
 CLIP = (2.0, 12.0)        # куски такой длины (с)
 
@@ -279,6 +282,25 @@ def _rvc():
         return _cache["rvc"]
 
 
+def _rvc_shift(name: str, v) -> float:
+    """На сколько полутонов сдвинуть голос Piper, чтобы его высота стала как у владельца модели RVC
+    (<модель>.json: {"f0": Гц}). Высота голоса Piper — по счёту до 15, один раз на голос."""
+    try:
+        target = json.loads(rvc_model().with_suffix(".json").read_text(encoding="utf-8"))["f0"]
+    except (OSError, ValueError, KeyError, AttributeError):
+        return RVC_SHIFT
+    try:
+        known = json.loads(RVC_F0.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        known = {}
+    if name not in known:
+        audio, sr = speak_piper(COUNT, name)
+        f0 = v.rmvpe.infer_from_audio(resample(audio, sr, 16000), thred=0.03)
+        known[name] = round(float(np.median(f0[f0 > 0])), 1)
+        RVC_F0.write_text(json.dumps(known), encoding="utf-8")
+    return round((12 * float(np.log2(target / known[name])) + RVC_LIFT) * 2) / 2
+
+
 # ---------- обучение RVC на вашей речи ----------
 # Сама работа — отдельным процессом (app/rvc/train.py): он копит память, поэтому идёт кусками по RVC_CHUNK эпох,
 # а Qamyal перезапускает его. Прервали (закрыли Qamyal, «Остановить») — «Продолжить» идёт с последней эпохи.
@@ -361,6 +383,7 @@ def train_rvc(progress, stop: threading.Event) -> None:
             raise RuntimeError("Обучение не продвигается — подробности в Голоса/rvc-обучение/log.txt")
     RVC_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(RVC_WORK / "признаки.npy", RVC_DIR / f"{RVC_MODEL_NAME}.npy")
+    shutil.copyfile(RVC_WORK / "голос.json", RVC_DIR / f"{RVC_MODEL_NAME}.json")
     (RVC_DIR / f"{RVC_MODEL_NAME}.dec.onnx").unlink(missing_ok=True)
     os.replace(RVC_WORK / "model.pth", RVC_DIR / f"{RVC_MODEL_NAME}.pth")
     shutil.rmtree(RVC_WORK, ignore_errors=True)       # куски речи и черновики обучения (≈ 1,5 ГБ) больше не нужны
@@ -429,5 +452,5 @@ def speak(text: str, voice_id: str, out_sr: int = 16000) -> np.ndarray:
     elif kind == "rvc":
         v = _rvc()
         with _rvc_lock:
-            audio, sr = v.convert(audio, sr, shift=RVC_SHIFT), v.sr
+            audio, sr = v.convert(audio, sr, shift=_rvc_shift(name, v)), v.sr
     return resample(audio, sr, out_sr)

@@ -220,8 +220,9 @@ class Interpreter:
         """Озвучить по предложениям: первое уже звучит, пока готовится следующее
         («мой голос» на слабом компьютере готовится почти столько же, сколько звучит)."""
         parts = [p for p in re.split(r"(?<=[.!?…])\s+", text) if p.strip()] or [text]
-        if self.voice.startswith(("mine:", "rvc:")):     # перекраска идёт почти в реальном времени — куски короче
-            parts = [c for p in parts for c in split_long(p)]
+        if self.voice.startswith(("mine:", "rvc:")):     # перекраска идёт почти в реальном времени — куски короче,
+            # а первый — ещё короче: пока он звучит, готовится следующий, и собеседник раньше слышит начало
+            parts = split_long(parts[0], 35, 15) + [c for p in parts[1:] for c in split_long(p)]
         for part in parts:
             audio = voiceclone.speak(part, self.voice, SR)
             peak = float(np.abs(audio).max()) if len(audio) else 0.0
@@ -234,18 +235,18 @@ class Interpreter:
                 self.out.put(chunk.astype(np.float32))
 
 
-def split_long(sentence: str, limit: int = 60) -> list:
-    """Длинное предложение — на куски по запятым, не короче ~25 знаков: первый кусок зазвучит раньше."""
+def split_long(sentence: str, limit: int = 60, least: int = 25) -> list:
+    """Длинное предложение — на куски по запятым, не короче least знаков: первый кусок зазвучит раньше."""
     if len(sentence) <= limit:
         return [sentence]
     out, cur = [], ""
     for piece in re.split(r"(?<=[,;:—])\s+", sentence):
         cur = f"{cur} {piece}".strip()
-        if len(cur) >= 25:
+        if len(cur) >= least:
             out.append(cur)
             cur = ""
     if cur:
-        if out and len(cur) < 25:
+        if out and len(cur) < least:
             out[-1] += " " + cur
         else:
             out.append(cur)
@@ -309,18 +310,31 @@ def train_info() -> dict:
     return out
 
 
+def piper_more() -> dict:
+    """Голоса Piper, которые можно докачать для языков перевода: {язык: {name, ready, job}} — с ними на этом
+    языке работают «Мой голос» и «Мой голос RVC». Нужны «Голоса для перевода голосом» (библиотеки и перекраска)."""
+    import components
+    if not components.voices_ready():
+        return {}
+    jobs = components.jobs()
+    return {lang: {"name": name.split("-")[3].capitalize(), "ready": components.piper_ready(lang),
+                   "job": jobs.get(components.job_key("voices", lang), {})}
+            for lang, (name, _) in components.PIPER_LANGS.items()}
+
+
 def info() -> dict:
     """Для окна: есть ли кабель, на какие языки и какими голосами можно говорить, готов ли «мой голос»."""
     import translate
     from sysdeps import virtual_mic_help
     cable = virtual_output()
     voices = {k: voiceclone.voices(k) for k in translate.LANGS if k != "ru"}
-    voices = {k: v for k, v in voices.items() if v}
+    more = piper_more()
+    voices = {k: v for k, v in voices.items() if v or k in more}      # без голоса, но его можно скачать — тоже в списке
     s = load_settings()
     return {"cable": cable.name if cable else "", "help": virtual_mic_help(), "langs": list(voices),
             "voices": voices, "names": {k: v[1] for k, v in translate.LANGS.items()},
             "translate": translate.available(), "key": "правый Option" if IS_MAC else "правый Ctrl",
             "lang": s.get("interpret_lang") or "en", "voice": s.get("interpret_voice") or "",
             "mine": voiceclone.my_voice_info(), "can_mine": voiceclone.converter_ready() and bool(voiceclone.piper_voices()),
-            "rvc": bool(voiceclone.rvc_model()), "train": train_info(),
+            "rvc": bool(voiceclone.rvc_model()), "train": train_info(), "piper": more,
             "build": dict(BUILD)}

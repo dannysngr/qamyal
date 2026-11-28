@@ -438,8 +438,8 @@ function interpretBox(el) {
       el.innerHTML = `<div class="interp"><div class="interp-head">${icon('call')}<b>Перевод голосом в звонок</b><span class="grow"></span>
           <select class="input sm" id="ipl" ${langs.length ? '' : 'disabled'}>${langs.map(k => `<option value="${k}" ${k === info.lang ? 'selected' : ''}>${esc(info.names[k])}</option>`).join('')}</select>
           <select class="input sm" id="ipv" title="Каким голосом звучит перевод">${voiceOpts(info.lang)}</select>
-          <button class="btn sm" id="ipon" ${langs.length && info.translate ? '' : 'disabled'}>Включить</button></div>
-        ${mineRow()}
+          <button class="btn sm" id="ipon" ${langs.length && info.translate && ((info.voices || {})[info.lang] || []).length ? '' : 'disabled'}>Включить</button></div>
+        ${pipRow(info.lang)}${mineRow()}
         <div class="small muted tip">${!info.translate ? 'Переводу нужен Claude Code или локальная модель (Настройки → «Кто делает итог»).'
           : !langs.length ? 'В системе нет голосов для перевода вслух.'
           : info.cable ? `Держите <b>${esc(info.key)}</b> и говорите по-русски — собеседники услышат перевод. В программе созвона выберите микрофон <b translate="no">${esc(h.pick)}</b>.`
@@ -476,6 +476,24 @@ function interpretBox(el) {
       : `<a href="#" id="ipmine">Сделать «мой голос»</a> <span>— перевод зазвучит вашим тембром. Qamyal возьмёт ваши реплики из записей «Созвон», около минуты.</span>`}</div>${info.rvc
       ? `<div class="small muted"><span>«Мой голос RVC» — модель, обученная на вашей речи: похож на вас точнее всех, но на слабом компьютере фраза готовится в полтора раза дольше, чем звучит.</span></div>` : ''}${rvcRow()}`;
   };
+  // голос Piper для выбранного языка: докачивается отдельно (≈ 60 МБ), с ним на этом языке работает «Мой голос»
+  const pipRow = lang => {
+    const v = (info.piper || {})[lang];
+    if (!v || v.ready) return '';
+    const j = v.job || {};
+    if (j.state === 'running') return `<div class="small muted">${icon('download')} <span>Скачиваю голос ${esc(v.name)}…</span>${j.total ? ` ${Math.round(100 * j.done / j.total)}%` : ''}</div>`;
+    return `<div class="small muted">${j.state === 'error' ? `<span style="color:var(--rec)">${esc(j.error || '')}</span> ` : ''}<span>Для этого языка есть голос ${esc(v.name)} — с ним перевод звучит и «Моим голосом».</span> <a href="#" id="ippip" data-lang="${esc(lang)}">Скачать (≈ 60 МБ)</a></div>`;
+  };
+  const piping = async () => {                   // пока качается голос — обновляем раз в 2 с
+    while (el.isConnected) {
+      await new Promise(r => setTimeout(r, 2000));
+      const r = await api('/api/interpret?info=1').catch(() => null);
+      if (!r) continue;
+      info = { ...r.info, lang: info.lang };          // выбранный язык — свой, пока не включили
+      if (!st.on) draw();
+      if (!Object.values(info.piper || {}).some(v => (v.job || {}).state === 'running')) return;
+    }
+  };
   // обучение «Моего голоса RVC»: идёт часами в отдельном процессе; ход — info.train
   const hm = min => min >= 60 ? `${Math.floor(min / 60)} ч ${min % 60} мин` : `${min} мин`;
   const rvcRow = () => {
@@ -498,13 +516,15 @@ function interpretBox(el) {
       const r = await api('/api/interpret?info=1').catch(() => null);
       if (!r) continue;
       const was = info.rvc;
-      info = r.info;
+      info = { ...r.info, lang: info.lang };          // выбранный язык — свой, пока не включили
       if (!st.on) draw();
       if (!info.train.on) { if (!info.train.error && info.rvc && info.train.stage === '') toast('«Мой голос RVC» готов — выберите его в списке голосов'); return; }
       if (was !== info.rvc) draw();
     }
   };
   const bindMine = () => {
+    const pp = $('#ippip', el);
+    if (pp) pp.onclick = e => { e.preventDefault(); api('/api/components/voices', { model: pp.dataset.lang }).then(() => { info.piper[pp.dataset.lang].job = { state: 'running' }; draw(); piping(); }).catch(fail); };
     const tr = $('#iprvc', el), ts = $('#iprvcstop', el);
     if (tr) tr.onclick = e => { e.preventDefault(); api('/api/interpret', { train_rvc: true }).then(() => { info.train = { ...info.train, on: true, error: '', step: 'Ищу вашу речь в созвонах' }; draw(); training(); }).catch(fail); };
     if (ts) ts.onclick = e => { e.preventDefault(); api('/api/interpret', { train_rvc: false }).catch(fail); };
@@ -516,7 +536,7 @@ function interpretBox(el) {
       await new Promise(r => setTimeout(r, 1000));
       const r = await api('/api/interpret?info=1').catch(() => null);
       if (!r) continue;
-      info = r.info;
+      info = { ...r.info, lang: info.lang };          // выбранный язык — свой, пока не включили
       if (!st.on) draw();
       if (!info.build.on) { if (!info.build.error) toast('«Мой голос» готов — выберите его в списке голосов'); return; }
     }

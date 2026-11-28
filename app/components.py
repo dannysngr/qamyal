@@ -43,6 +43,18 @@ RVC_FILES = {   # путь у Applio → (папка в models/rvc/rvc/models, S
     "pretrained_v2/f0D40k.pth": ("pretraineds", "6b6ab091e70801b28e3f41f335f2fc5f3f35c75b39ae2628d419644ec2b0fa09"),
 }
 RVC_BASE = MODELS / "rvc" / "rvc" / "models"
+# голоса Piper для других языков перевода (sherpa-onnx, SHA-256 — из выпуска tts-models на GitHub);
+# по возможности мужские — их удобнее перекрашивать в мужской голос. Для узбекского и азербайджанского Piper нет.
+PIPER_LANGS = {
+    "de": ("vits-piper-de_DE-thorsten-medium", "50487d9c95fdf2191f31d2588569381063ba1591dcd4c7d4bdd30f12b2191714"),
+    "fr": ("vits-piper-fr_FR-tom-medium", "3d8258ef8466b5d5f2cc46c06e1415d3d01c9cbaeed8b6d5b3d152073672472c"),
+    "es": ("vits-piper-es_ES-davefx-medium", "a3f6beb54a9cb893279f72978a22f807a4d9fc9c7848157b524d5cc7b7f58b22"),
+    "it": ("vits-piper-it_IT-miro-high", "4612a986f49680b571b8fe0b03f0b292b34c843178fd6e07826bf52de10157c4"),
+    "tr": ("vits-piper-tr_TR-fettah-medium", "314a9910616fb17be882c77f0bcf76796a1914d4d606f3c984f9094cb9abf1e5"),
+    "ar": ("vits-piper-ar_JO-kareem-medium", "9ebbcea30e0fbd588f7b2cb45ee897d6aeb1bf5791cbc037a7b5a3f641e3dbce"),
+    "zh": ("vits-piper-zh_CN-chaowen-medium", "1b69bdcf10bb6331c7f8a7591940febeb175c6bb86caa3802d96531f8e4ad211"),
+    "kk": ("vits-piper-kk_KZ-iseke-x_low", "1a995dd9a0e0760942af5c7a3d84a688344ddb17dc51e95942848f855c9347eb"),
+}
 SPEECH_MODULES = ["torch", "torchaudio", "gigaam", "faster_whisper", "sherpa_onnx", "sentencepiece"]
 
 # parts — что именно скачивается: пользователь должен видеть, что ставит к себе (размеры — сколько качается)
@@ -650,6 +662,37 @@ def install_whisper(job: Job) -> None:
     use_whisper(key)                              # скачали — значит, этот вариант и нужен
 
 
+def piper_ready(lang: str) -> bool:
+    name = PIPER_LANGS.get(lang, ("",))[0]
+    return bool(name) and any((MODELS / "tts" / name).glob("*.onnx"))
+
+
+def _install_piper(job: Job, name: str, sha: str) -> None:
+    """Архив голоса Piper из sherpa-onnx (вместе с espeak-ng-data): сверка по SHA-256, папка появляется целиком."""
+    import hashlib
+    import shutil
+    import tarfile
+    tts = MODELS / "tts"
+    url = f"{SHERPA}/tts-models/{name}.tar.bz2"
+    arc = tts / f"{name}.tar.bz2"
+    voice = name.split("-")[3].capitalize()
+    job.step(f"Голос {voice}", _head_size(url))
+    fetch(job, url, arc)
+    with arc.open("rb") as h:
+        if hashlib.file_digest(h, "sha256").hexdigest() != sha:
+            arc.unlink()
+            raise RuntimeError(f"Голос {voice} скачался с ошибкой. Нажмите «Скачать» ещё раз.")
+    job.step(f"Распаковываю голос {voice}")
+    tmp = tts / (name + ".part")
+    shutil.rmtree(tmp, ignore_errors=True)
+    with tarfile.open(arc) as t:
+        t.extractall(tmp, filter="data")
+    shutil.rmtree(tts / name, ignore_errors=True)
+    (tmp / name).replace(tts / name)
+    shutil.rmtree(tmp, ignore_errors=True)
+    arc.unlink()
+
+
 def install_voices(job: Job) -> None:
     """Piper Ryan (архив sherpa-onnx, вместе с espeak-ng-data) и перекраска OpenVoice V2 (сверяется по SHA-256)."""
     import hashlib
@@ -658,20 +701,15 @@ def install_voices(job: Job) -> None:
     if not _has_modules():
         raise RuntimeError("Сначала скачайте «Распознавание речи и голосов» — голосам нужны его библиотеки.")
     tts = MODELS / "tts"
+    if job.model:                                  # голос Piper для одного языка: model — код языка
+        if job.model not in PIPER_LANGS:
+            raise RuntimeError("Для этого языка нет голоса Piper")
+        name, sha = PIPER_LANGS[job.model]
+        if not piper_ready(job.model):
+            _install_piper(job, name, sha)
+        return
     if not (tts / PIPER_RYAN / "en_US-ryan-medium.onnx").exists():
-        url = f"{SHERPA}/tts-models/{PIPER_RYAN}.tar.bz2"
-        arc = tts / f"{PIPER_RYAN}.tar.bz2"
-        job.step("Голос Ryan", _head_size(url))
-        fetch(job, url, arc)
-        job.step("Распаковываю голос Ryan")
-        tmp = tts / (PIPER_RYAN + ".part")
-        shutil.rmtree(tmp, ignore_errors=True)
-        with tarfile.open(arc) as t:
-            t.extractall(tmp, filter="data")
-        shutil.rmtree(tts / PIPER_RYAN, ignore_errors=True)
-        (tmp / PIPER_RYAN).replace(tts / PIPER_RYAN)       # папка появляется целиком
-        shutil.rmtree(tmp, ignore_errors=True)
-        arc.unlink()
+        _install_piper(job, PIPER_RYAN, "c546af78b6395b4e7c4ce1ed899438b64426a362f5d4ec5fecd090ded9ad7505")
     ov = MODELS / "openvoice"
     todo = [f for f in OV_SHA256 if not (ov / f).exists()]
     if todo:
