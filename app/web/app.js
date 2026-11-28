@@ -474,9 +474,40 @@ function interpretBox(el) {
     return `<div class="small muted">${b.error ? `<span style="color:var(--rec)">${esc(b.error)}</span> ` : ''}${m.sec
       ? `<span>«Мой голос» собран из ${m.sec} с вашей речи в созвонах.</span> <span>Он медленнее: каждое предложение готовится почти столько, сколько звучит.</span> <a href="#" id="ipmine">Пересобрать</a>`
       : `<a href="#" id="ipmine">Сделать «мой голос»</a> <span>— перевод зазвучит вашим тембром. Qamyal возьмёт ваши реплики из записей «Созвон», около минуты.</span>`}</div>${info.rvc
-      ? `<div class="small muted"><span>«Мой голос RVC» — модель, обученная на вашей речи: похож на вас точнее всех, но на слабом компьютере фраза готовится в полтора раза дольше, чем звучит.</span></div>` : ''}`;
+      ? `<div class="small muted"><span>«Мой голос RVC» — модель, обученная на вашей речи: похож на вас точнее всех, но на слабом компьютере фраза готовится в полтора раза дольше, чем звучит.</span></div>` : ''}${rvcRow()}`;
+  };
+  // обучение «Моего голоса RVC»: идёт часами в отдельном процессе; ход — info.train
+  const hm = min => min >= 60 ? `${Math.floor(min / 60)} ч ${min % 60} мин` : `${min} мин`;
+  const rvcRow = () => {
+    const t = info.train || {};
+    if (!t.can) return info.rvc ? '' : `<div class="small muted">${icon('download')} <span>«Мой голос RVC» — Qamyal обучит модель на вашей речи, и перевод зазвучит почти вашим голосом. Скачайте в Настройках: «Мой голос RVC — обучение на вашей речи».</span></div>`;
+    if (t.on) return `<div class="small muted">${icon('wave')} ${t.stage === 'train' || t.epoch
+      ? `<span>Обучаю ваш голос:</span> <span>эпоха ${t.epoch} из ${t.epochs}</span>${t.left_min != null ? ` · <span>осталось ≈ ${hm(t.left_min)}</span>` : ''}`
+      : t.stage === 'prepare' ? `<span>Готовлю вашу речь к обучению:</span> ${t.done} / ${t.total}` : `<span>${esc(t.step)}</span>…`}
+      <a href="#" id="iprvcstop">Остановить</a></div>`;
+    const slow = t.device === 'cpu' ? ` <span>На этом компьютере без видеокарты обучение займёт больше суток — лучше на Mac с чипом Apple или с видеокартой NVIDIA.</span>`
+      : ` <span>Займёт несколько часов — компьютер должен оставаться включённым.</span>`;
+    const err = t.error ? `<span style="color:var(--rec)">${esc(t.error)}</span> ` : '';
+    if (t.stage === 'train' || t.stage === 'prepared')
+      return `<div class="small muted">${t.error.startsWith('Обучение остановлено') ? '' : err}<span>Обучение остановлено на эпохе ${t.epoch} из ${t.epochs}.</span> <a href="#" id="iprvc">Продолжить</a></div>`;
+    return `<div class="small muted">${err}<a href="#" id="iprvc">${info.rvc ? 'Переобучить «Мой голос RVC»' : 'Обучить «Мой голос RVC»'}</a> <span>— по вашим репликам из записей «Созвон» (нужно хотя бы 5 минут вашей речи).</span>${slow}</div>`;
+  };
+  const training = async () => {                 // пока идёт обучение — обновляем ход раз в 3 с
+    while (el.isConnected) {
+      await new Promise(r => setTimeout(r, 3000));
+      const r = await api('/api/interpret?info=1').catch(() => null);
+      if (!r) continue;
+      const was = info.rvc;
+      info = r.info;
+      if (!st.on) draw();
+      if (!info.train.on) { if (!info.train.error && info.rvc && info.train.stage === '') toast('«Мой голос RVC» готов — выберите его в списке голосов'); return; }
+      if (was !== info.rvc) draw();
+    }
   };
   const bindMine = () => {
+    const tr = $('#iprvc', el), ts = $('#iprvcstop', el);
+    if (tr) tr.onclick = e => { e.preventDefault(); api('/api/interpret', { train_rvc: true }).then(() => { info.train = { ...info.train, on: true, error: '', step: 'Ищу вашу речь в созвонах' }; draw(); training(); }).catch(fail); };
+    if (ts) ts.onclick = e => { e.preventDefault(); api('/api/interpret', { train_rvc: false }).catch(fail); };
     const a = $('#ipmine', el);
     if (a) a.onclick = e => { e.preventDefault(); api('/api/interpret', { build: true }).then(() => { info.build = { on: true, step: 'Ищу вашу речь в созвонах', pct: 0 }; draw(); building(); }).catch(fail); };
   };
@@ -500,7 +531,7 @@ function interpretBox(el) {
     busy = true;
     try {
       const r = await api('/api/interpret' + (info ? '' : '?info=1'));
-      if (r.info) { info = r.info; if (info.build && info.build.on) building(); }
+      if (r.info) { info = r.info; if (info.build && info.build.on) building(); if (info.train && info.train.on) training(); }
       const key = JSON.stringify({ ...r, level: 0, info: 0 });
       st = r;
       if (key !== last && !holding) { last = key; draw(); }

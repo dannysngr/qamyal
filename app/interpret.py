@@ -271,6 +271,44 @@ def build_my_voice() -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
+TRAIN = {"on": False, "step": "", "error": ""}       # обучение «Моего голоса RVC»
+_train_stop = threading.Event()
+
+
+def train_rvc(on: bool = True) -> None:
+    """Начать (или продолжить) обучение RVC в фоне; on=False — остановить. Ход — в TRAIN и в state.json обучения."""
+    if not on:
+        _train_stop.set()
+        return
+    if TRAIN["on"]:
+        return
+    if not voiceclone.rvc_can_train():
+        raise RuntimeError("Сначала скачайте в Настройках «Мой голос RVC — обучение на вашей речи»")
+    _train_stop.clear()
+    TRAIN.update(on=True, step="Ищу вашу речь в созвонах", error="")
+
+    def run():
+        try:
+            voiceclone.train_rvc(lambda step, pct: TRAIN.update(step=step), _train_stop)
+        except Exception as e:  # noqa: BLE001 — показываем в окне
+            TRAIN["error"] = str(e)[:300]
+        TRAIN.update(on=False, step="")
+    threading.Thread(target=run, daemon=True).start()
+
+
+def train_info() -> dict:
+    """Для окна: можно ли обучать, на чём, где сейчас обучение (эпоха, сколько осталось)."""
+    st = voiceclone.rvc_train_state()
+    out = dict(TRAIN, can=voiceclone.rvc_can_train(), epochs=voiceclone.RVC_EPOCHS,
+               stage=st.get("stage", ""), epoch=st.get("saved", 0), batch=st.get("batch", 0),
+               batches=st.get("batches", 0), done=st.get("done", 0), total=st.get("total", 0))
+    if out["can"]:
+        out["device"] = st.get("device") or voiceclone.rvc_device()
+    if st.get("sec_epoch"):
+        out["left_min"] = round(st["sec_epoch"] * max(0, voiceclone.RVC_EPOCHS - st.get("saved", 0)) / 60)
+    return out
+
+
 def info() -> dict:
     """Для окна: есть ли кабель, на какие языки и какими голосами можно говорить, готов ли «мой голос»."""
     import translate
@@ -284,5 +322,5 @@ def info() -> dict:
             "translate": translate.available(), "key": "правый Option" if IS_MAC else "правый Ctrl",
             "lang": s.get("interpret_lang") or "en", "voice": s.get("interpret_voice") or "",
             "mine": voiceclone.my_voice_info(), "can_mine": voiceclone.converter_ready() and bool(voiceclone.piper_voices()),
-            "rvc": bool(voiceclone.rvc_model()),
+            "rvc": bool(voiceclone.rvc_model()), "train": train_info(),
             "build": dict(BUILD)}

@@ -8,6 +8,7 @@
 - «Мой голос RVC» — точнее, но медленнее: речь Piper переделывает модель RVC, обученная на вашей речи
   (app/rvc; модель — Голоса/rvc/*.pth и признаки.npy, ContentVec и RMVPE — models/rvc)."""
 import json
+import os
 import subprocess
 import threading
 import time
@@ -250,22 +251,120 @@ def _my_se():
 
 # ---------- RVC ----------
 
+def _rvc_feats(pth: Path) -> Path:
+    """Признаки обучения модели: <имя>.npy рядом с ней (так сохраняет обучение в Qamyal) или общий признаки.npy."""
+    own = pth.with_suffix(".npy")
+    return own if own.exists() else RVC_DIR / "признаки.npy"
+
+
 def rvc_model():
     """Модель RVC вашего голоса (самая свежая .pth) или None, если её нет или не хватает файлов."""
     pth = max(RVC_DIR.glob("*.pth"), key=lambda f: f.stat().st_mtime, default=None)
-    need = (RVC_DIR / "признаки.npy", RVC_BASE / "predictors" / "rmvpe.pt",
+    if not pth:
+        return None
+    need = (_rvc_feats(pth), RVC_BASE / "predictors" / "rmvpe.pt",
             RVC_BASE / "embedders" / "contentvec" / "pytorch_model.bin")
-    return pth if pth and all(f.exists() for f in need) else None
+    return pth if all(f.exists() for f in need) else None
 
 
 def _rvc():
     pth = rvc_model()
+    key = (pth, pth.stat().st_mtime if pth else 0)
     with _rvc_lock:
-        if _cache.get("rvc_path") != pth:
+        if _cache.get("rvc_key") != key:
             from rvc import Voice
-            _cache["rvc"] = Voice(pth, RVC_DIR / "признаки.npy", RVC_BASE)
-            _cache["rvc_path"] = pth
+            _cache.pop("rvc", None)
+            _cache["rvc"] = Voice(pth, _rvc_feats(pth), RVC_BASE)
+            _cache["rvc_key"] = key
         return _cache["rvc"]
+
+
+# ---------- обучение RVC на вашей речи ----------
+# Сама работа — отдельным процессом (app/rvc/train.py): он копит память, поэтому идёт кусками по RVC_CHUNK эпох,
+# а Qamyal перезапускает его. Прервали (закрыли Qamyal, «Остановить») — «Продолжить» идёт с последней эпохи.
+
+RVC_WORK = ROOT / "Голоса" / "rvc-обучение"
+RVC_MODEL_NAME = "мой-голос-rvc"
+RVC_EPOCHS = 40           # на 15 минутах речи 35 и 100 эпох звучат одинаково (проверено на голосе Дэни)
+RVC_CHUNK = 4            # процесс обучения копит память: на Mac с 8 ГБ к ~8-й эпохе её не хватает
+RVC_WANT_SEC = 900.0      # 15 минут вашей речи — столько было у первой модели
+RVC_MIN_SEC = 300.0
+
+
+def rvc_can_train() -> bool:
+    import components
+    return components.rvc_ready()
+
+
+def rvc_device() -> str:
+    """На чём пойдёт обучение: cuda, mps (Mac с чипом Apple) или cpu (очень долго)."""
+    import torch
+    if torch.cuda.is_available():
+        return "cuda"
+    return "mps" if torch.backends.mps.is_available() else "cpu"
+
+
+def rvc_train_state() -> dict:
+    try:
+        return json.loads((RVC_WORK / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _rvc_step(cmd: str, stop: threading.Event, *extra) -> None:
+    """Один запуск app/rvc/train.py (prepare или train); stop — остановить его."""
+    import sys
+    log = (RVC_WORK / "log.txt").open("ab")
+    try:
+        p = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "rvc.train", cmd, str(RVC_WORK), str(RVC_BASE),
+                              *map(str, extra)], cwd=str(Path(__file__).parent), stdout=log, stderr=log, **HIDDEN)
+        while p.poll() is None:
+            if stop.wait(1.0):
+                p.kill()
+                p.wait()
+                raise RuntimeError("Обучение остановлено. «Продолжить» начнёт с последней сохранённой эпохи.")
+    finally:
+        log.close()
+    if p.returncode:
+        raise RuntimeError(rvc_train_state().get("error") or f"Обучение прервалось (код {p.returncode})")
+
+
+def train_rvc(progress, stop: threading.Event) -> None:
+    """Обучить «Мой голос RVC»: ваша речь из созвонов → модель в Голоса/rvc. progress(шаг, доля)."""
+    import shutil
+    import soundfile as sf
+
+    def look(step, pct):                      # поиск речи идёт минуты: «Остановить» должна работать и здесь
+        if stop.is_set():
+            raise RuntimeError("Обучение остановлено.")
+        progress(step, pct * 0.05)
+
+    RVC_WORK.mkdir(parents=True, exist_ok=True)
+    st = rvc_train_state()
+    if st.get("stage") not in ("prepared", "train", "done"):
+        clips = my_clips(look, want=RVC_WANT_SEC, max_jobs=300)
+        sec = sum(len(c) for c in clips) / OV_SR
+        if sec < RVC_MIN_SEC:
+            raise RuntimeError(f"Мало вашей чистой речи в созвонах: нашлось {round(sec / 60, 1)} мин, нужно хотя бы "
+                               f"{round(RVC_MIN_SEC / 60)} (записи «Созвон», где собеседников в этот момент не слышно)")
+        shutil.rmtree(RVC_WORK / "clips", ignore_errors=True)
+        (RVC_WORK / "clips").mkdir()
+        for i, c in enumerate(clips):
+            sf.write(str(RVC_WORK / "clips" / f"{i:04d}.wav"), c, OV_SR, subtype="PCM_16")
+        progress("Готовлю речь к обучению", 0.05)
+        _rvc_step("prepare", stop)
+    while rvc_train_state().get("stage") != "done":
+        progress("Обучаю ваш голос", 0.05)
+        before = rvc_train_state().get("saved", 0)
+        _rvc_step("train", stop, RVC_EPOCHS, RVC_CHUNK)
+        if rvc_train_state().get("stage") != "done" and rvc_train_state().get("saved", 0) <= before:
+            raise RuntimeError("Обучение не продвигается — подробности в Голоса/rvc-обучение/log.txt")
+    RVC_DIR.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(RVC_WORK / "признаки.npy", RVC_DIR / f"{RVC_MODEL_NAME}.npy")
+    (RVC_DIR / f"{RVC_MODEL_NAME}.dec.onnx").unlink(missing_ok=True)
+    os.replace(RVC_WORK / "model.pth", RVC_DIR / f"{RVC_MODEL_NAME}.pth")
+    shutil.rmtree(RVC_WORK, ignore_errors=True)       # куски речи и черновики обучения (≈ 1,5 ГБ) больше не нужны
+
 
 
 # ---------- для переводчика ----------

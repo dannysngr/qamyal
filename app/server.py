@@ -295,7 +295,7 @@ def components_get():
     return components.status()
 
 
-@app.post("/api/components/<cid:re:speech|whisper|claude|codex|voices>")
+@app.post("/api/components/<cid:re:speech|whisper|claude|codex|voices|rvc>")
 def components_start(cid):
     import components
     try:
@@ -305,7 +305,7 @@ def components_start(cid):
     return components.status()
 
 
-@app.post("/api/components/<cid:re:speech|whisper|claude|voices>/cancel")
+@app.post("/api/components/<cid:re:speech|whisper|claude|voices|rvc>/cancel")
 def components_cancel(cid):
     import components
     try:
@@ -1280,6 +1280,8 @@ def interpret_set():
                 interpreter.talk(bool(b["talk"]))
         elif b.get("build"):                     # собрать «мой голос» из ваших реплик в созвонах
             interpret.build_my_voice()
+        elif "train_rvc" in b:                   # обучить «Мой голос RVC» (true) или остановить (false)
+            interpret.train_rvc(bool(b["train_rvc"]))
         elif b.get("on"):
             from components import speech_ready
             if not speech_ready():

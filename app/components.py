@@ -30,6 +30,19 @@ PIPER_RYAN = "vits-piper-en_US-ryan-medium"
 OV_URL = "https://huggingface.co/myshell-ai/OpenVoiceV2/resolve/f36e7edfe1684461a8343844af60babc2efbb727/converter"
 OV_SHA256 = {"checkpoint.pth": "9652c27e92b6b2a91632590ac9962ef7ae2b712e5c5b7f4c34ec55ee2b37ab9e",
              "config.json": "9dfff60350b8c63f2c664efd92a61b2516efb22671466960f0e5dfebd881fa47"}
+# голос RVC (app/rvc): высота голоса RMVPE, признаки речи ContentVec и стартовые модели обучения (из Applio;
+# ревизия закреплена, подлинность — по SHA-256). Пути — как у Applio: models/rvc/rvc/models/…
+RVC_URL = "https://huggingface.co/IAHispano/Applio/resolve/4d83961296ca8f23007b7df994de7d7086b0d36e/Resources"
+RVC_FILES = {   # путь у Applio → (папка в models/rvc/rvc/models, SHA-256)
+    "predictors/rmvpe.pt": ("predictors", "6d62215f4306e3ca278246188607209f09af3dc77ed4232efdd069798c4ec193"),
+    "embedders/contentvec/config.json": ("embedders/contentvec",
+                                         "2ddde063b795d38d9051a7215a092fecf4cfe148b54251e38de51d88d356898b"),
+    "embedders/contentvec/pytorch_model.bin": ("embedders/contentvec",
+                                               "d8dd400e054ddf4e6be75dab5a2549db748cc99e756a097c496c099f65a4854e"),
+    "pretrained_v2/f0G40k.pth": ("pretraineds", "3b2c44035e782c4b14ddc0bede9e2f4a724d025cd073f736d4f43708453adfcb"),
+    "pretrained_v2/f0D40k.pth": ("pretraineds", "6b6ab091e70801b28e3f41f335f2fc5f3f35c75b39ae2628d419644ec2b0fa09"),
+}
+RVC_BASE = MODELS / "rvc" / "rvc" / "models"
 SPEECH_MODULES = ["torch", "torchaudio", "gigaam", "faster_whisper", "sherpa_onnx", "sentencepiece"]
 
 # parts — что именно скачивается: пользователь должен видеть, что ставит к себе (размеры — сколько качается)
@@ -75,6 +88,18 @@ INFO = {
                    {"name": "OpenVoice V2 — перекраска тембра",
                     "what": "делает «Мой голос»: перекрашивает Ryan в ваш тембр; ваша речь никуда не уходит",
                     "size": "131 МБ", "from": "huggingface.co/myshell-ai"}]},
+    "rvc": {"title": "«Мой голос RVC» — обучение на вашей речи", "size": "≈ 740 МБ", "need": False,
+            "about": "Qamyal обучит модель на ваших репликах из созвонов, и перевод зазвучит почти вашим голосом — "
+                     "точнее, чем «Мой голос». Обучение идёт на этом компьютере несколько часов; быстрее всего — "
+                     "на Mac с чипом Apple или с видеокартой NVIDIA. Нужны «Голоса для перевода голосом».",
+            "parts": [
+                {"name": "RMVPE", "what": "определяет высоту голоса", "size": "173 МБ",
+                 "from": "huggingface.co/IAHispano/Applio"},
+                {"name": "ContentVec", "what": "разбирает речь на звуки, не запоминая голос", "size": "361 МБ",
+                 "from": "huggingface.co/IAHispano/Applio"},
+                {"name": "Стартовые модели RVC v2 (40 кГц)",
+                 "what": "основа, которую обучение подстраивает под ваш голос; ваша речь никуда не уходит",
+                 "size": "206 МБ", "from": "huggingface.co/IAHispano/Applio"}]},
     "browser": {"title": "Расширение для Chrome — кто говорит в созвонах", "size": "", "need": False,
                 "about": "Для созвонов в браузере: Телемост, Zoom, Teams, Google Meet, МТС Линк, Битрикс24. "
                          "Подсказывает Qamyal, кто сейчас говорит, — расшифровка подписывается именами из созвона.",
@@ -184,6 +209,10 @@ def voices_ready() -> bool:
         all((MODELS / "openvoice" / f).exists() for f in OV_SHA256)
 
 
+def rvc_ready() -> bool:
+    return all((RVC_BASE / d / Path(f).name).exists() for f, (d, _) in RVC_FILES.items())
+
+
 def ready(cid: str) -> bool:
     if cid == "speech":
         return speech_ready()
@@ -191,6 +220,8 @@ def ready(cid: str) -> bool:
         return whisper_ready()
     if cid == "voices":
         return voices_ready()
+    if cid == "rvc":
+        return rvc_ready()
     if cid == "browser":
         return time.time() - (read_json(EXT_SEEN, {}) or {}).get("seen", 0) < 30 * 86400
     if cid == "codex":
@@ -656,6 +687,28 @@ def install_voices(job: Job) -> None:
             part.replace(ov / f)
 
 
+def install_rvc(job: Job) -> None:
+    """Модели для голоса RVC: каждая сверяется по SHA-256 и появляется на месте только целиком."""
+    import hashlib
+    if not _has_modules():
+        raise RuntimeError("Сначала скачайте «Распознавание речи и голосов» — голосу RVC нужны его библиотеки.")
+    todo = {f: v for f, v in RVC_FILES.items() if not (RVC_BASE / v[0] / Path(f).name).exists()}
+    if not todo:
+        return
+    sizes = {f: _head_size(f"{RVC_URL}/{f}") for f in todo}
+    job.step("Модели для голоса RVC", sum(sizes.values()))
+    for f, (d, sha) in todo.items():
+        dest = RVC_BASE / d / Path(f).name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        part = dest.with_name(dest.name + ".dl")
+        fetch(job, f"{RVC_URL}/{f}", part, sizes[f])
+        with part.open("rb") as h:
+            if hashlib.file_digest(h, "sha256").hexdigest() != sha:
+                part.unlink()
+                raise RuntimeError(f"{Path(f).name} скачался с ошибкой. Нажмите «Скачать» ещё раз.")
+        part.replace(dest)
+
+
 def main(cid: str, model: str = "") -> None:
     try:
         import truststore                         # сертификаты системы: Python от uv своих не везёт
@@ -664,7 +717,8 @@ def main(cid: str, model: str = "") -> None:
         pass
     job = Job(cid, model)
     try:
-        {"speech": install_speech, "whisper": install_whisper, "claude": install_claude, "voices": install_voices}[cid](job)
+        {"speech": install_speech, "whisper": install_whisper, "claude": install_claude, "voices": install_voices,
+         "rvc": install_rvc}[cid](job)
         job.st.update(state="done", step="", error="")
     except Exception as e:  # noqa: BLE001 — показываем в окне
         job.st.update(state="error", error=str(e)[:400] or e.__class__.__name__)
