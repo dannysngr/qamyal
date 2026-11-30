@@ -221,7 +221,7 @@ function route() {
   $$('#side a.nav').forEach(a => a.classList.toggle('active', a.dataset.nav === nav));
   view.scrollTop = 0;
   if (MINI) return pageMini();
-  const pages = { rec: pageRec, lib: pageLib, job: () => pageJob(parts[1], q), tasks: pageTasks, insights: pageInsights,
+  const pages = { rec: pageRec, translate: pageTranslate, lib: pageLib, job: () => pageJob(parts[1], q), tasks: pageTasks, insights: pageInsights,
     voices: pageVoices, glossary: pageGlossary, settings: pageSettings, about: pageAbout };
   (pages[parts[0]] || pageLib)(q);
 }
@@ -427,13 +427,28 @@ function liveLine(s) {
 }
 
 /** «Перевод голосом в звонок»: включить, язык, кнопка «держите и говорите», последние фразы.
- *  Сам опрашивает программу, пока его блок на странице. */
-function interpretBox(el) {
+ *  Сам опрашивает программу, пока его блок на странице.
+ *  compact — на Диктофоне: пока выключен, одна строка; голоса и подсказки — в разделе «Перевод». */
+function interpretBox(el, compact = false) {
   if (!el) return;
   let info = null, st = { on: false }, holding = false, busy = false;
   const draw = () => {
     if (!info) return;
     const langs = info.langs, h = info.help;
+    if (!st.on && compact) {
+      const can = langs.length && info.translate && ((info.voices || {})[info.lang] || []).length;
+      el.innerHTML = `<div class="interp compact"><div class="interp-head">${icon('call')}<b>Перевод голосом</b><span class="grow"></span>
+          ${can ? `<select class="input sm" id="ipl">${langs.map(k => `<option value="${k}" ${k === info.lang ? 'selected' : ''}>${esc(info.names[k])}</option>`).join('')}</select>
+          <select class="input sm" id="ipv" title="Каким голосом звучит перевод">${voiceOpts(info.lang)}</select>
+          <button class="btn sm" id="ipon">Включить</button>` : ''}
+          <a class="btn sm ghost" href="#/translate" title="Голоса и настройка перевода">${can ? icon('gear') : 'Настроить'}</a></div></div>`;
+      if (can) {
+        $('#ipl', el).onchange = e => { info.lang = e.target.value; draw(); };
+        $('#ipv', el).onchange = e => { info.voice = e.target.value; api('/api/settings', { interpret_voice: e.target.value }).catch(() => {}); };
+        $('#ipon', el).onclick = () => send({ on: true, lang: $('#ipl', el).value, voice: $('#ipv', el).value });
+      }
+      return;
+    }
     if (!st.on) {
       el.innerHTML = `<div class="interp"><div class="interp-head">${icon('call')}<b>Перевод голосом в звонок</b><span class="grow"></span>
           <select class="input sm" id="ipl" ${langs.length ? '' : 'disabled'}>${langs.map(k => `<option value="${k}" ${k === info.lang ? 'selected' : ''}>${esc(info.names[k])}</option>`).join('')}</select>
@@ -561,6 +576,13 @@ function interpretBox(el) {
   const id = setInterval(() => { if (!el.isConnected) return clearInterval(id); if (st.on || !info) poll(); }, 400);
 }
 
+function pageTranslate() {
+  view.innerHTML = `<div class="page"><div class="head"><h1>Перевод голосом</h1></div>
+    <div class="note" style="margin-bottom:14px">Говорите по-русски — собеседники в звонке слышат перевод на выбранный язык. Здесь выбираются язык и голос перевода, собирается «мой голос» и обучается «Мой голос RVC». Включать перевод можно и прямо на Диктофоне.</div>
+    <div id="ipb"></div></div>`;
+  interpretBox($('#ipb'));
+}
+
 function pageRec() {
   const gone = pageGuard();
   view.innerHTML = `<div class="page rec-page">
@@ -645,7 +667,7 @@ function pageRec() {
     $('#llang').onchange = e => { cfg.live_lang = e.target.value; llHelp(e.target.value); api('/api/settings', { live_lang: e.target.value }).catch(() => {}); };
     $('#ltr').onchange = e => { cfg.live_translate = e.target.value; api('/api/settings', { live_translate: e.target.value }).catch(() => {}); };
     if (ST && ST.speech === false) { $('#rlive').checked = false; $('#rlive').disabled = true; $('#lopts').style.display = 'none'; }
-    interpretBox($('#ipb'));
+    interpretBox($('#ipb'), true);
     if ($('#rscr')) {
       const sqHelp = {
         low: '720p, 5 кадров в секунду — хватает для слайдов. Около 100–150 МБ за час.',
@@ -735,7 +757,7 @@ function pageRec() {
     if (both) $('#rm').classList.add('both');
     if ($('#trl')) $('#trl').onchange = e => api('/api/rec/translate', { lang: e.target.value }).catch(fail);
     $('#rm').insertAdjacentHTML('beforeend', '<div id="ipb"></div>');
-    interpretBox($('#ipb'));
+    interpretBox($('#ipb'), true);
   }
 
   async function stop(discard) {
