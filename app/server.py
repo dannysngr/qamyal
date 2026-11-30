@@ -723,9 +723,22 @@ def job_action(jid, action):
         j.update(done=[], status="queued", error="", attempts={}, editor=load_settings()["editor"])
         write_job(d, j)
     elif action == "delete":
-        if j.get("status") == "working" and worker_pid():
-            bottle.abort(409, "Запись сейчас обрабатывается — удалить можно после")
-        shutil.rmtree(d, ignore_errors=True)
+        pid = worker_pid() if j.get("status") == "working" else 0
+        if pid:                              # обработку этой записи останавливаем, остальная очередь продолжится
+            from sysdeps import kill_tree, pid_alive
+            kill_tree(pid)
+            for _ in range(50):
+                if not pid_alive(pid):
+                    break
+                time.sleep(0.1)
+        for _ in range(20):                  # Windows отпускает файлы убитого процесса не сразу
+            shutil.rmtree(d, ignore_errors=True)
+            if not d.exists():
+                break
+            time.sleep(0.25)
+        if pid:
+            _spawned[0] = 0
+            ensure_worker()
         import voices
         db = voices.load_db()
         for e in db.values():

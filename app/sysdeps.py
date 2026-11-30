@@ -49,6 +49,32 @@ def pipe_python() -> str:
     return sys.executable
 
 
+def kill_tree(pid: int) -> None:
+    """Остановить процесс вместе с его дочерними (обработчик: Whisper, Claude Code…)."""
+    if not pid:
+        return
+    if IS_WIN:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, **HIDDEN)
+        return
+    import signal
+    import time
+    try:
+        os.killpg(pid, signal.SIGKILL)       # обработчик запущен в своей группе (start_new_session)
+    except OSError:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    # если это наш дочерний процесс, забираем его, иначе он висит «зомби» и считается живым
+    for _ in range(30):
+        try:
+            if os.waitpid(pid, os.WNOHANG)[0]:
+                break
+        except ChildProcessError:
+            break
+        time.sleep(0.1)
+
+
 def spawn_detached(args: list, cwd: Path) -> None:
     """Процесс, который живёт сам по себе (обработчик очереди переживает закрытие окна)."""
     if IS_WIN:

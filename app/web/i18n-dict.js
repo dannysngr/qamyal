@@ -61,7 +61,6 @@ const I18N_ROWS = [
   ['Запись не найдена', 'Recording not found', 'ДӀаяздар ца карий'],
   ['Запись уже идёт', 'Recording is already running', 'ДӀаяздар хӀинцале дӀадоьду'],
   ['Запись сейчас обрабатывается — попробуйте, когда закончится', 'The recording is being processed — try again when it finishes', 'ДӀаяздар хӀинца кечдеш ду — чекхдаьлча хьажа'],
-  ['Запись сейчас обрабатывается — удалить можно после', 'The recording is being processed — you can delete it afterwards', 'ДӀаяздар хӀинца кечдеш ду — тӀаьхьа дӀадаккха мега'],
   ['Отменять нечего', 'Nothing to undo', 'Юхадерзо хӀумма а дац'],
   ['Пока нет готовых расшифровок', 'No finished transcripts yet', 'Кийчча расшифровкаш хӀинца а яц'],
   ['этап несколько раз прерывался — нажмите «Повторить»', 'the stage was interrupted several times — press “Retry”', 'этап масийтта а хадийна — «Юха а» тӀетаӀа'],
