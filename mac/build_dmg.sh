@@ -71,7 +71,9 @@ cat > "$A/Contents/Info.plist" <<EOF
 </dict>
 </plist>
 EOF
-codesign --force --deep --sign - "$A"
+# требование «identifier app.qamyal» вместо отпечатка сборки: иначе после каждого обновления macOS
+# забывает разрешения (запись экрана, звук, Универсальный доступ), хотя переключатель в Настройках горит
+codesign --force --deep --sign - -r='designated => identifier "app.qamyal"' "$A"
 
 step "3/4 Окно образа: Qamyal → «Программы»"
 mkdir "$STAGE/.background"

@@ -225,6 +225,10 @@ class Recorder:
             self.screen.start()
         except Exception as e:  # noqa: BLE001 — без экрана запись звука всё равно идёт
             self.error = f"Экран: {e}"
+            if "нет разрешения" in str(e):
+                # macOS: каждая новая попытка снова показывает окно «Открыть Системные настройки» —
+                # до конца записи больше не пробуем (кнопка «Экран» включит попытку заново)
+                self.screen.enabled = False
             return False
         if self.error.startswith("Экран:"):
             self.error = ""              # экран снова пишется — старое сообщение убираем
