@@ -83,10 +83,34 @@ var aggID = AudioObjectID(kAudioObjectUnknown)
 status = AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &aggID)
 guard status == noErr else { fail("не удалось создать устройство захвата", status) }
 
-// 4. пересчёт в моно float32 нужной частоты и запись в stdout
-guard let outFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: outRate, channels: 1, interleaved: true),
-      let converter = AVAudioConverter(from: inFormat, to: outFormat)
+// 4. пересчёт в моно float32 нужной частоты и запись в stdout.
+// Звук приходит с частотой aggregate-устройства (её задаёт устройство вывода), а не с частотой из формата
+// tap: гарнитура в звонке работает, например, на 24 кГц вместо 48 — без учёта этого запись выходит
+// вдвое быстрее и с дырами. Поэтому частоту берём у устройства и пересобираем пересчёт, когда она меняется.
+guard let outFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: outRate, channels: 1, interleaved: true)
 else { fail("не удалось настроить пересчёт звука") }
+
+func deviceRate() -> Double {
+    var rate = Float64(0)
+    var size = UInt32(MemoryLayout<Float64>.size)
+    var addr = address(kAudioDevicePropertyNominalSampleRate)
+    let st = AudioObjectGetPropertyData(aggID, &addr, 0, nil, &size, &rate)
+    return st == noErr && rate > 0 ? rate : inFormat.sampleRate
+}
+
+var curFormat = inFormat
+var converter: AVAudioConverter!
+func setupConverter() {
+    let rate = deviceRate()
+    var desc = tapFormat
+    desc.mSampleRate = rate
+    guard let f = AVAudioFormat(streamDescription: &desc), let c = AVAudioConverter(from: f, to: outFormat)
+    else { fail("не удалось настроить пересчёт звука") }
+    curFormat = f
+    converter = c
+    FileHandle.standardError.write("частота: tap \(Int(tapFormat.mSampleRate)), устройство \(Int(rate))\n".data(using: .utf8)!)
+}
+setupConverter()
 
 func cleanupAndExit(_ code: Int32) -> Never {
     AudioHardwareDestroyAggregateDevice(aggID)
@@ -97,9 +121,9 @@ func cleanupAndExit(_ code: Int32) -> Never {
 let queue = DispatchQueue(label: "qamyal.tap")
 var procID: AudioDeviceIOProcID?
 status = AudioDeviceCreateIOProcIDWithBlock(&procID, aggID, queue) { _, inInputData, _, _, _ in
-    guard let input = AVAudioPCMBuffer(pcmFormat: inFormat, bufferListNoCopy: inInputData, deallocator: nil),
+    guard let input = AVAudioPCMBuffer(pcmFormat: curFormat, bufferListNoCopy: inInputData, deallocator: nil),
           input.frameLength > 0 else { return }
-    let capacity = AVAudioFrameCount(Double(input.frameLength) * outRate / inFormat.sampleRate) + 32
+    let capacity = AVAudioFrameCount(Double(input.frameLength) * outRate / curFormat.sampleRate) + 32
     guard let output = AVAudioPCMBuffer(pcmFormat: outFormat, frameCapacity: capacity) else { return }
     var fed = false
     var error: NSError?
@@ -116,6 +140,12 @@ status = AudioDeviceCreateIOProcIDWithBlock(&procID, aggID, queue) { _, inInputD
     }
 }
 guard status == noErr, let proc = procID else { fail("не удалось подключить обработчик звука", status) }
+
+// смена частоты устройства (гарнитура перешла в режим звонка и т. п.) — на той же очереди, что и обработчик
+var rateAddr = address(kAudioDevicePropertyNominalSampleRate)
+AudioObjectAddPropertyListenerBlock(aggID, &rateAddr, queue) { _, _ in
+    if deviceRate() != curFormat.sampleRate { setupConverter() }
+}
 status = AudioDeviceStart(aggID, proc)
 guard status == noErr else { fail("не удалось начать запись звука компьютера", status) }
 
