@@ -65,7 +65,7 @@ DEFAULT_SETTINGS = {
     "theme": "system",                       # оформление окна: system | light | dark
     "lang": "ru",                            # язык интерфейса: ru | en | ce (нохчийн)
     "rec_source": "mic",                     # mic | system | both
-    "rec_live": True,                        # живая расшифровка во время записи
+    "rec_live": False,                       # живая расшифровка во время записи (включает сам пользователь)
     "prompter": True,                        # суфлёр: подсказки на вопросы во время записи (нужны живая расшифровка и Claude)
     "live_lang": "ru",                       # язык разговора для живого текста: ru — GigaAM, auto или код — Whisper
     "live_translate": "",                    # субтитры: перевод живого текста на этот язык, пусто — без перевода

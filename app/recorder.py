@@ -35,6 +35,11 @@ class MacSystemAudio:
     Интерфейс — как у устройства soundcard: with dev.recorder(...) as r: r.record(numframes)."""
     name = "Звук компьютера"
 
+    def __init__(self):
+        # создаётся до потоков чтения: помощник от прошлой записи (программа упала) держит звук
+        # и не даёт открыть микрофон — убираем его раньше, чем поток микрофона начнёт его открывать
+        subprocess.run(["pkill", "-f", str(TAP)], capture_output=True)
+
     def recorder(self, samplerate, channels, blocksize):
         return _TapReader()
 
@@ -44,17 +49,25 @@ class _TapReader:
         if not TAP.exists():
             raise RuntimeError("не собран помощник записи звука (запустите mac/install.sh ещё раз)")
         self.p = subprocess.Popen([str(TAP), str(SR)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.rest = b""
         return self
 
     def record(self, numframes):
-        need, buf = numframes * 4, b""
-        while len(buf) < need:
-            chunk = self.p.stdout.read(need - len(buf))
-            if not chunk:
-                err = self.p.stderr.read().decode("utf-8", "replace").strip()
-                raise RuntimeError(err or "помощник записи звука остановился")
-            buf += chunk
-        return np.frombuffer(buf, dtype=np.float32)
+        """Что пришло за ≤0,2 с (может быть меньше numframes или пусто). Ждать полный блок нельзя: когда
+        в системе ничего не играет, tap молчит, поток чтения не замечал конца записи и помощник оставался
+        висеть — а с ним следующая запись не могла открыть микрофон (таймер стоял на 00:00)."""
+        import select
+        fd = self.p.stdout.fileno()
+        if not select.select([fd], [], [], 0.2)[0]:
+            return np.zeros(0, dtype=np.float32)
+        chunk = os.read(fd, numframes * 4)
+        if not chunk:
+            err = self.p.stderr.read().decode("utf-8", "replace").strip()
+            raise RuntimeError(err or "помощник записи звука остановился")
+        data = self.rest + chunk
+        k = len(data) // 4 * 4
+        self.rest = data[k:]
+        return np.frombuffer(data[:k], dtype=np.float32)
 
     def __exit__(self, *exc):
         self.p.terminate()
@@ -454,12 +467,20 @@ class Recorder:
 
     def _read(self, key, dev):
         com_init()
+        if IS_MAC and key.startswith("system") and "mic" in self.queues:
+            # Mac: tap звука компьютера, открытый одновременно с микрофоном, подвешивает запуск микрофона
+            # (таймер стоит на 00:00) — подключаемся, когда микрофон уже пошёл
+            limit = time.time() + 3
+            while self.running and self.frames == 0 and time.time() < limit:
+                time.sleep(0.05)
         try:
             # Core Audio принимает буфер не больше 512 отсчётов — на Mac оставляем его размер по умолчанию
             with dev.recorder(samplerate=SR, channels=1, blocksize=None if IS_MAC else BLOCK) as r:
                 while self.running:
                     data = r.record(numframes=BLOCK)
                     block = (data[:, 0] if data.ndim > 1 else data).astype(np.float32)
+                    if not len(block):
+                        continue                 # помощник Mac пока молчит — заодно проверим, не пора ли выйти
                     try:
                         self.queues[key].put_nowait(block)
                     except queue.Full:

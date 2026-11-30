@@ -570,7 +570,7 @@ function pageRec() {
     <div class="rec-layout"><div class="card rec-main" id="rm"></div><div class="card live" id="rs"></div></div>
   </div>`;
   $('#upl').onclick = pickFiles;
-  let cfg = { rec_source: 'mic', rec_live: true, rec_service: 'skype' }, services = {}, skypeProbe = false, scr = { supported: false, monitors: [] };
+  let cfg = { rec_source: 'mic', rec_live: false, rec_service: 'skype' }, services = {}, skypeProbe = false, scr = { supported: false, monitors: [] };
   let trInfo = { available: false, langs: {}, whisper: false };
   let mode = null, liveFrom = 0, liveRev = 0, marksN = -1, hintsN = -1, lastJob = null, sysHeard = Date.now();
   api('/api/settings').then(r => { if (gone()) return; cfg = r.settings; services = r.services || {}; skypeProbe = !!r.skype_probe; scr = r.screen || scr; trInfo = r.translate || trInfo; if (mode === 'idle') renderIdle(); }).catch(() => {});

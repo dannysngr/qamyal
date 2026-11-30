@@ -6,6 +6,7 @@
 Работает отдельным процессом (LiveProcess): после записи он завершается, и память модели (~2 ГБ)
 гарантированно возвращается системе — внутри сервера Python её не отдавал."""
 import json
+import queue
 import struct
 import subprocess
 import sys
@@ -227,21 +228,35 @@ class LiveProcess:
                                      stderr=subprocess.DEVNULL, cwd=str(Path(__file__).parent), **HIDDEN)
         self.thread = threading.Thread(target=self._listen, daemon=True)
         self.thread.start()
+        # звук отдаём из своего потока: пока дочерний процесс запускается и грузит модель, он не читает stdin,
+        # канал заполняется — и запись (а с ней таймер) не должна этого ждать
+        self.outq = queue.Queue(maxsize=6000)      # ~10 мин по 0,1 с; больше — живой текст пропустит кусок
+        self.sender = threading.Thread(target=self._send, daemon=True)
+        self.sender.start()
 
     def feed(self, block: np.ndarray, t: float) -> None:
         try:
-            self.proc.stdin.write(HEAD.pack(t, len(block)) + block.astype("<f4").tobytes())
-        except (OSError, ValueError):
-            pass                                   # процесс упал — живой текст необязателен, запись идёт дальше
+            self.outq.put_nowait(HEAD.pack(t, len(block)) + block.astype("<f4").tobytes())
+        except queue.Full:
+            pass                                   # живой текст необязателен, запись идёт дальше
+
+    def _send(self) -> None:
+        while (data := self.outq.get()) is not None:
+            try:
+                self.proc.stdin.write(data)
+            except (OSError, ValueError):
+                pass                               # процесс упал — дальше только разбираем очередь
+        try:
+            self.proc.stdin.close()                # конец звука: дочерний дорасшифрует хвост и выйдет
+        except OSError:
+            pass
 
     def lag(self, now: float) -> float:
         return round(max(0.0, now - self.done_t), 1)
 
     def stop(self) -> list:
-        try:
-            self.proc.stdin.close()                # конец звука: дочерний дорасшифрует хвост и выйдет
-        except OSError:
-            pass
+        self.outq.put(None)                        # отправитель допишет остаток и закроет stdin
+        self.sender.join(timeout=60)
         self.thread.join(timeout=60)
         try:
             self.proc.wait(timeout=10)
