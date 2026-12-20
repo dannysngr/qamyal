@@ -586,9 +586,11 @@ function pageTranslate() {
   view.innerHTML = `<div class="page"><div class="head"><h1>Перевод голосом</h1></div>
     <div class="note" style="margin-bottom:14px">Говорите по-русски — собеседники в звонке слышат перевод на выбранный язык. Здесь выбираются язык и голос перевода, собирается «мой голос» и обучается «Мой голос RVC». Включать перевод можно и прямо на Диктофоне.</div>
     <div id="ipb"></div>
-  <details class="card settings-fold" id="voice-fold" hidden><summary>Голоса для перевода и обучение RVC</summary>
-    <div id="voice-models"></div></details></div>`;
-  bindHelp($('#voice-fold'));
+    <section class="card" id="voice-settings" hidden>
+      <h2>Голоса для перевода и обучение RVC</h2>
+      <div id="voice-models"></div>
+    </section></div>`;
+  bindHelp($('#voice-settings'));
   const refreshVoices = interpretBox($('#ipb'));
   drawComps(pageGuard(), refreshVoices);
 }
@@ -2575,7 +2577,7 @@ function drawComps(gone, refreshVoices = null) {
         ${x.variants ? whisperOptions(x) : ''}</div>`;
     };
     if (refreshVoices) {
-      $('#voice-fold').hidden = !models.length;
+      $('#voice-settings').hidden = !models.length;
       $('#voice-models').innerHTML = models.map(row).join('');
       const state = models.map(x => x.ready).join(',');
       if (voiceState !== undefined && voiceState !== state) refreshVoices();
