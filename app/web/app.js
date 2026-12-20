@@ -483,7 +483,7 @@ function interpretBox(el, compact = false) {
     `<option value="${esc(v.id)}" ${v.id === (cur || info.voice) ? 'selected' : ''}>${esc(v.name)}</option>`).join('');
   // «Мой голос»: Piper, перекрашенный в ваш тембр; тембр собирается из ваших реплик в созвонах
   const mineRow = () => {
-    if (!info.can_mine) return `<div class="small muted">${icon('download')} <span>Голос Ryan и «Мой голос» (ваш тембр) — скачайте в Настройках: «Голоса для перевода голосом».</span></div>`;
+    if (!info.can_mine) return `<div class="small muted">${icon('download')} <span>Голос Ryan и «Мой голос» можно скачать ниже в разделе «Голоса для перевода и обучение RVC».</span></div>`;
     const b = info.build || {}, m = info.mine || {};
     if (b.on) return `<div class="small muted">${icon('wave')} <span>Собираю ваш голос:</span> <span>${esc(b.step)}</span>… ${Math.round((b.pct || 0) * 100)}%</div>`;
     return `<div class="small muted">${b.error ? `<span style="color:var(--rec)">${esc(b.error)}</span> ` : ''}${m.sec
@@ -513,7 +513,7 @@ function interpretBox(el, compact = false) {
   const hm = min => min >= 60 ? `${Math.floor(min / 60)} ч ${min % 60} мин` : `${min} мин`;
   const rvcRow = () => {
     const t = info.train || {};
-    if (!t.can) return info.rvc ? '' : `<div class="small muted">${icon('download')} <span>«Мой голос RVC» — Qamyal обучит модель на вашей речи, и перевод зазвучит почти вашим голосом. Скачайте в Настройках: «Мой голос RVC — обучение на вашей речи».</span></div>`;
+    if (!t.can) return info.rvc ? '' : `<div class="small muted">${icon('download')} <span>Для обучения на вашей речи скачайте «Мой голос RVC» ниже.</span></div>`;
     if (t.on) return `<div class="small muted">${icon('wave')} ${t.stage === 'train' || t.epoch
       ? `<span>Обучаю ваш голос:</span> <span>эпоха ${t.epoch} из ${t.epochs}</span>${t.left_min != null ? ` · <span>осталось ≈ ${hm(t.left_min)}</span>` : ''}`
       : t.stage === 'prepare' ? `<span>Готовлю вашу речь к обучению:</span> ${t.done} / ${t.total}` : `<span>${esc(t.step)}</span>…`}
@@ -574,13 +574,23 @@ function interpretBox(el, compact = false) {
   };
   poll();
   const id = setInterval(() => { if (!el.isConnected) return clearInterval(id); if (st.on || !info) poll(); }, 400);
+  return async () => {
+    const r = await api('/api/interpret?info=1').catch(() => null);
+    if (!r?.info || !el.isConnected || !info) return;
+    info = { ...r.info, lang: info.lang };
+    if (!st.on) draw();
+  };
 }
 
 function pageTranslate() {
   view.innerHTML = `<div class="page"><div class="head"><h1>Перевод голосом</h1></div>
     <div class="note" style="margin-bottom:14px">Говорите по-русски — собеседники в звонке слышат перевод на выбранный язык. Здесь выбираются язык и голос перевода, собирается «мой голос» и обучается «Мой голос RVC». Включать перевод можно и прямо на Диктофоне.</div>
-    <div id="ipb"></div></div>`;
-  interpretBox($('#ipb'));
+    <div id="ipb"></div>
+  <details class="card settings-fold" id="voice-fold" hidden><summary>Голоса для перевода и обучение RVC</summary>
+    <div id="voice-models"></div></details></div>`;
+  bindHelp($('#voice-fold'));
+  const refreshVoices = interpretBox($('#ipb'));
+  drawComps(pageGuard(), refreshVoices);
 }
 
 function pageRec() {
@@ -2004,8 +2014,19 @@ async function pageGlossary() {
    НАСТРОЙКИ
    ===================================================================== */
 
+const helpButton = id => `<button type="button" class="setting-question" aria-label="Подробнее" aria-expanded="false" aria-controls="hint-${id}">?</button>`;
+
+function bindHelp(root) {
+  root.addEventListener('click', e => {
+    const button = e.target.closest('.setting-question');
+    if (!button) return;
+    const hint = $('#' + button.getAttribute('aria-controls'));
+    hint.hidden = !hint.hidden;
+    button.setAttribute('aria-expanded', String(!hint.hidden));
+  });
+}
+
 async function pageSettings() {
-  const helpButton = id => `<button type="button" class="setting-question" aria-label="Подробнее" aria-expanded="false" aria-controls="hint-${id}">?</button>`;
   const gone = pageGuard();
   let r;
   try { r = await api('/api/settings'); } catch (e) { return fail(e); }
@@ -2113,15 +2134,8 @@ async function pageSettings() {
     <div class="setting-help" id="hint-projects" hidden>По описанию ИИ решает, к какому проекту относится разговор. Новые проекты он добавляет сам; здесь их можно переименовать, уточнить описание или удалить (у записей пометка снимется).</div>
     <div id="plist" style="display:grid;gap:8px"></div>
     <div style="display:flex;gap:8px;margin-top:10px"><button class="btn sm" id="padd">Добавить проект</button><button class="btn sm primary" id="psave" disabled>Сохранить проекты</button></div></div>
-  <details class="card settings-fold" id="voice-fold" hidden><summary>Голоса для перевода и обучение RVC</summary>
-    <div id="voice-models"></div></details></div>`;
-  $('#settings').addEventListener('click', e => {
-    const button = e.target.closest('.setting-question');
-    if (!button) return;
-    const hint = $('#' + button.getAttribute('aria-controls'));
-    hint.hidden = !hint.hidden;
-    button.setAttribute('aria-expanded', String(!hint.hidden));
-  });
+  </div>`;
+  bindHelp($('#settings'));
   let projs = [];
   const drawProjects = () => {
     $('#plist').innerHTML = projs.map((p, i) => `<div style="display:grid;grid-template-columns:220px 1fr auto auto;gap:8px;align-items:center">
@@ -2258,7 +2272,7 @@ async function pageSettings() {
         // Высота переведённых строк меняется. Привязываемся к переключателю языка.
         const position = {
           top: $('#lg').getBoundingClientRect().top, scroll: view.scrollTop,
-          whisper: $('#whisper-options')?.open, voices: $('#voice-fold').open,
+          whisper: $('#whisper-options')?.open,
           mcp: $('#mcp-choice').value,
           hints: $$('#settings .setting-question[aria-expanded="true"]').map(el => el.getAttribute('aria-controls'))
         };
@@ -2272,10 +2286,9 @@ async function pageSettings() {
   if (position) {
     history.replaceState({ ...history.state, settingsPosition: null }, '');
     $('#mcp-choice').value = position.mcp;
-    $('#voice-fold').open = position.voices;
     view.scrollTop = position.scroll;
   }
-  const ready = Promise.all([projectsReady, drawMcp(gone), drawComps(gone, helpButton)]);
+  const ready = Promise.all([projectsReady, drawMcp(gone), drawComps(gone)]);
   if (position) {
     await ready;
     if (gone()) return;
@@ -2472,7 +2485,8 @@ async function pageAbout() {
 
 /** Модели и дополнения: распознавание, Whisper и подключение выбранного ИИ.
  *  Что скачивается — расписано у каждого пункта: пользователь видит, что ставит к себе. */
-function drawComps(gone, helpButton) {
+function drawComps(gone, refreshVoices = null) {
+  let voiceState;
   let last = '';
   const mb = n => Math.round(n / 1e6);          // как в подписях размеров: 449 МБ = 449 000 000 байт
   const load = async () => {
@@ -2485,12 +2499,12 @@ function drawComps(gone, helpButton) {
     // загрузки идут независимо: у каждой своё состояние — «speech», «whisper-small»…
     const J = c.jobs || {}, jobOf = (id, model) => J[id + (model ? '-' + model : '')] || {};
     const running = (id, model) => jobOf(id, model).state === 'running';
-    const ready = Object.fromEntries(c.items.map(x => [x.id, x.ready]));
-    const wh = $('#wh');
-    if (wh) wh.disabled = !ready.whisper;
-    $('#wh-missing').hidden = !!ready.whisper;
-    const box = $('#comps');
-    box.hidden = false;
+    if (!refreshVoices) {
+      const ready = c.items.some(x => x.id === 'whisper' && x.ready);
+      $('#wh').disabled = !ready;
+      $('#wh-missing').hidden = ready;
+      $('#comps').hidden = false;
+    }
     const progress = (job, stop) => {
       const pct = job.total ? Math.min(100, Math.round(job.done * 100 / job.total)) : 0;
       return `<div class="dl"><div class="small">${esc(job.step || 'Начинаю…')}${job.total ? ` · ${mb(job.done)} из ${mb(job.total)} МБ` : ''}</div>
@@ -2520,7 +2534,7 @@ function drawComps(gone, helpButton) {
         ${a.key ? `<div class="advice tip">${icon('screen')}<div><span>Ваш компьютер:</span> ${pc}${m.ram_gb ? `, <span>${m.ram_gb} ГБ памяти</span>` : ''}.<br>
           <span>Советуем:</span> <b translate="no">${esc(a.key)}</b> — <span>${esc(a.why)}</span>.</div></div>` : ''}`;
     };
-    const models = [], voices = [];
+    const models = [];
     const whisperOpen = $('#whisper-options')?.open;
     const whisperOptions = x => {
       const table = `<div class="variants">${variants(x)}</div>`;
@@ -2530,14 +2544,12 @@ function drawComps(gone, helpButton) {
         <summary><span>Варианты Whisper</span> <span translate="no">${esc(active?.key || '')}</span></summary>
         ${table}</details>`;
     };
-    const expanded = new Set($$('#settings .setting-question[aria-expanded="true"]').map(b => b.getAttribute('aria-controls')));
+    const expanded = new Set($$('.setting-question[aria-expanded="true"]').map(b => b.getAttribute('aria-controls')));
     for (const x of c.items) {
+      const voice = x.id === 'voices' || x.id === 'rvc';
+      if (voice !== Boolean(refreshVoices)) continue;
       const slot = $(`[data-cli="${x.id}"]`);
-      if (!slot) {
-        if (x.id === 'voices' || x.id === 'rvc') voices.push(x);
-        else models.push(x);
-        continue;
-      }
+      if (!slot) { models.push(x); continue; }
       const claude = x.id === 'claude';
       if (running(x.id)) slot.innerHTML = progress(jobOf(x.id), `data-stop="${x.id}"`);
       else if (!x.ready) slot.innerHTML = errLine(x.id) +
@@ -2562,11 +2574,15 @@ function drawComps(gone, helpButton) {
         <div class="comp-r">${right}</div>
         ${x.variants ? whisperOptions(x) : ''}</div>`;
     };
-    box.innerHTML = `<h2><span>Модели и дополнения</span> ${helpButton('models')}</h2>
+    if (refreshVoices) {
+      $('#voice-fold').hidden = !models.length;
+      $('#voice-models').innerHTML = models.map(row).join('');
+      const state = models.map(x => x.ready).join(',');
+      if (voiceState !== undefined && voiceState !== state) refreshVoices();
+      voiceState = state;
+    } else $('#comps').innerHTML = `<h2><span>Модели и дополнения</span> ${helpButton('models')}</h2>
       <div class="setting-help" id="hint-models" hidden>Модели распознавания работают прямо на этом компьютере — записи никуда не уходят. Загрузку можно оставить: она идёт, даже если закрыть окно.</div>
       ${models.map(row).join('')}`;
-    $('#voice-fold').hidden = voices.length === 0;
-    $('#voice-models').innerHTML = voices.map(row).join('');
     for (const b of $$('#comps .setting-question, #voice-models .setting-question')) {
       const id = b.getAttribute('aria-controls');
       if (expanded.has(id)) {

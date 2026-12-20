@@ -284,7 +284,7 @@ def train_rvc(on: bool = True) -> None:
     if TRAIN["on"]:
         return
     if not voiceclone.rvc_can_train():
-        raise RuntimeError("Сначала скачайте в Настройках «Мой голос RVC — обучение на вашей речи»")
+        raise RuntimeError("Сначала скачайте «Мой голос RVC» в разделе «Перевод».")
     _train_stop.clear()
     TRAIN.update(on=True, step="Ищу вашу речь в созвонах", error="")
 
