@@ -72,7 +72,7 @@ DEFAULT_SETTINGS = {
     "live_translate": "",                    # субтитры: перевод живого текста на этот язык, пусто — без перевода
     "interpret_lang": "en",                  # перевод голосом в звонок — на какой язык
     "interpret_voice": "",                   # каким голосом (voiceclone.voices): пусто — первый подходящий
-    "rec_service": "skype",                  # через что созвон (см. SERVICES)
+    "rec_service": "zoom",                  # через что созвон (см. SERVICES)
     "rec_screen": False,                     # писать экран вместе со звуком
     "rec_screen_quality": "normal",          # low | normal | high (screen.QUALITY)
     "rec_screen_monitor": 0,                 # какой монитор, 0 — основной

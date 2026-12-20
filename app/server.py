@@ -1231,10 +1231,9 @@ def claude_link_get():
 
 @app.post("/api/claude-link")
 def claude_link_set():
-    """Подключить Qamyal как MCP-сервер ({"on": false} — отключить) в Claude Desktop, Claude Code, Codex
-    или только в некоторых: {"which": ["code"]}."""
+    """Настроить MCP в выбранных приложениях. Без which сохраняем прежний набор клиентов."""
     import claude_link
-    which = [w for w in body().get("which") or claude_link.CLIENTS if w in claude_link.CLIENTS]
+    which = [w for w in body().get("which", ["desktop", "code", "codex"]) if w in claude_link.CLIENTS]
     return claude_link.connect(load_settings(), on=body().get("on", True) is not False, which=which)
 
 

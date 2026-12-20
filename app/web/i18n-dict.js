@@ -687,6 +687,9 @@ const I18N_ROWS = [
   ['Проекты сохранены', 'Projects saved', 'Проекташ Ӏалашйина'],
   ['Войдите в ChatGPT в открывшемся окне, потом откройте настройки заново', 'Sign in to ChatGPT in the window that opened, then reopen settings', 'Схьаделлачу корехь ChatGPT-е чувала, тӀаккха нисдарш юха схьаелла'],
   // ---------- подключение MCP ----------
+  ['Выберите приложение', 'Choose an app', 'Программа харжа'],
+  ['Копировать настройки MCP', 'Copy MCP settings', 'MCP нисдарш копи дан'],
+  ['Выберите модель в MCP-клиенте с поддержкой stdio. Добавьте Qamyal в раздел mcpServers его настроек.', 'Choose a model in an MCP client that supports stdio. Add Qamyal to mcpServers in its settings.', 'stdio лелочу MCP-клиентехь модель харжа. Цуьнан нисдаршкахь mcpServers декъе Qamyal тӀетоха.'],
   ['Подключение MCP', 'MCP connection', 'MCP вовшахтохар'],
   ['Подключить', 'Connect', 'Вовшахтоха'],
   ['Отключить', 'Disconnect', 'ДӀасакъасто'],

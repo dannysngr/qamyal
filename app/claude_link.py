@@ -7,8 +7,8 @@ import subprocess
 import tomllib
 from pathlib import Path
 
-from common import APP, codex_home, find_claude, find_codex, read_json, write_json
-from sysdeps import HIDDEN, claude_desktop_configs, pipe_python
+from common import APP, codex_home, find_claude, find_codex, find_kimi, kimi_home, read_json, write_json
+from sysdeps import HIDDEN, claude_desktop_configs, find_program, pipe_python
 
 NAME = "qamyal"
 SERVER = APP / "mcp_server.py"
@@ -19,7 +19,7 @@ def entry() -> dict:
 
 
 def _ours(x) -> bool:
-    return isinstance(x, dict) and (x.get("args") or [""])[-1] == str(SERVER)
+    return isinstance(x, dict) and isinstance(x.get("args"), list) and x["args"][-1:] == [str(SERVER)]
 
 
 def _codex_config() -> Path:
@@ -34,10 +34,39 @@ def _codex_has() -> bool:
     return _ours((cfg.get("mcp_servers") or {}).get(NAME))
 
 
+def _json_clients():
+    return {
+        "kimi": (kimi_home() / "mcp.json", bool(find_kimi())),
+        "gemini": (Path.home() / ".gemini" / "settings.json", bool(find_program("gemini"))),
+    }
+
+
+def _set_json_server(path: Path, on: bool):
+    cfg = read_json(path, None) if path.exists() else {}
+    if not isinstance(cfg, dict) or not isinstance(cfg.get("mcpServers", {}), dict):
+        raise ValueError(f"Не удалось прочитать настройки MCP в {path}")
+    servers = cfg.setdefault("mcpServers", {})
+    if NAME in servers and not _ours(servers[NAME]):
+        raise ValueError(f"Имя {NAME} занято в {path}")
+    if on:
+        servers[NAME] = entry()
+    elif servers.pop(NAME, None) is None:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_json(path, cfg, indent=2)
+
+
 def status(s: dict) -> dict:
     code = ((read_json(Path.home() / ".claude.json", {}) or {}).get("mcpServers") or {}).get(NAME)
     desktop = claude_desktop_configs()
-    return {"code": _ours(code), "code_installed": bool(find_claude(s)),
+    result = {"config": {"mcpServers": {NAME: entry()}}}
+    for key, (path, installed) in _json_clients().items():
+        cfg = read_json(path, {})
+        servers = cfg.get("mcpServers") if isinstance(cfg, dict) else None
+        server = servers.get(NAME) if isinstance(servers, dict) else None
+        result[key] = _ours(server) and server.get("enabled", True) is not False
+        result[key + "_installed"] = installed
+    return {**result, "code": _ours(code), "code_installed": bool(find_claude(s)),
             "desktop": any(_ours(((read_json(p, {}) or {}).get("mcpServers") or {}).get(NAME)) for p in desktop),
             "desktop_installed": bool(desktop),
             "codex": _codex_has(), "codex_installed": bool(find_codex(s))}
@@ -77,11 +106,11 @@ def _codex(on: bool) -> None:
         tmp.replace(path)
 
 
-CLIENTS = ("desktop", "code", "codex")
+CLIENTS = ("desktop", "code", "codex", "kimi", "gemini")
 
 
 def connect(s: dict, on: bool = True, which=CLIENTS) -> dict:
-    """Подключить (on=False — отключить) Qamyal в выбранных программах: desktop, code, codex."""
+    """Подключить (on=False — отключить) Qamyal в выбранных программах."""
     errors = []
     for p in claude_desktop_configs() if "desktop" in which else []:
         cfg = read_json(p, None) if p.exists() else {}      # битый файл не перезаписываем
@@ -106,4 +135,10 @@ def connect(s: dict, on: bool = True, which=CLIENTS) -> dict:
             _codex(on)
         except (OSError, ValueError) as e:
             errors.append(f"Codex: не удалось изменить {_codex_config()} — {e}")
+    for key, (path, installed) in _json_clients().items():
+        if key in which and (installed or not on):
+            try:
+                _set_json_server(path, on)
+            except (OSError, ValueError) as e:
+                errors.append(f"{key}: {e}")
     return {**status(s), "errors": errors}

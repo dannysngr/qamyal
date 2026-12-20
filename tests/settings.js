@@ -10,7 +10,8 @@ const $ = (k, b = ui) => {
   return b[k] ??= { style: {} };
 };
 const $$ = k => k === '[data-info]' || k === '[data-provider]' ? boxes : [];
-const drawMcp = () => {}, toast = () => {}, errors = [], fail = e => errors.push(e);
+const mcpCalls = [];
+const toast = () => {}, errors = [], fail = e => errors.push(e);
 const config = { editor: 'claude' }, calls = [];
 ui['#settings'] = { addEventListener(type, fn) { this[type] = fn; } };
 const cli = ['claude', 'codex'].map(id => ({ id, title: id, ready: false }));
@@ -19,6 +20,11 @@ const components = { items: [...cli, { id: 'speech', title: 'GigaAM', ready: tru
 let refresh;
 const every = (ms, fn) => { refresh = fn; };
 async function api(url, patch) {
+  if (url === '/api/claude-link') {
+    if (patch) mcpCalls.push(patch);
+    return { kimi_installed: true, gemini_installed: true, codex_installed: true, code_installed: true,
+      errors: [], ...(patch ? { [patch.which[0]]: patch.on } : {}) };
+  }
   if (url === '/api/components') return components;
   if (url === '/api/projects') return { projects: [] };
   if (!patch) return { settings: { ...config }, devices: {}, paths: {}, codex: { installed: true },
@@ -29,7 +35,7 @@ async function api(url, patch) {
   if (patch.editor === 'none') throw Error('failed');
   return { settings: { ...Object.assign(config, patch) } };
 }
-const page = code.slice(code.indexOf('async function pageSettings()'), code.indexOf('async function drawMcp'));
+const page = code.slice(code.indexOf('async function pageSettings()'), code.indexOf('async function drawUpdate'));
 const comps = code.slice(code.indexOf('function drawComps('), code.indexOf('/* ---------- старт'));
 const render = eval(page + comps + '\npageSettings');
 (async () => {
@@ -39,7 +45,22 @@ const render = eval(page + comps + '\npageSettings');
   assert.match($('#comps').innerHTML, /GigaAM/);
   assert.doesNotMatch($('#comps').innerHTML, /Ryan|RVC/);
   assert.match($('#voice-models').innerHTML, /Ryan.*data-get="voices".*RVC/s);
-  assert.match(view.innerHTML, /<details [^>]*id="mcp-fold" hidden>/);
+  assert.match(view.innerHTML, /id="editor-choice".*id="comps".*id="wh"/s);
+  assert.match(view.innerHTML, /<select [^>]*id="mcp-choice"/);
+  const mcp = $('#mcp-choice');
+  for (const id of modes.slice(0, -1)) {
+    mcp.value = id;
+    mcp.selectedOptions = [{ textContent: id }];
+    mcp.onchange();
+    assert.match($('#mcp').innerHTML, ['claude', 'codex', 'kimi', 'gemini'].includes(id) ? /mcp-toggle/ : /mcp-copy/);
+  }
+  assert.equal(mcpCalls.length, 0);
+  mcp.value = 'kimi';
+  mcp.onchange();
+  await $('#mcp-toggle').onclick();
+  await $('#mcp-toggle').onclick();
+  assert.deepEqual(mcpCalls, [{ on: true, which: ['kimi'] }, { on: false, which: ['kimi'] }]);
+  assert.equal($('#editor-choice').value, 'claude');
   assert.match(view.innerHTML, /id="plist".*<details [^>]*id="voice-fold" hidden>/s);
   assert.match(view.innerHTML, /id="hint-pf" hidden>При живой расшифровке/);
   const hint = $('#hint-pf'), btn = { getAttribute: () => 'hint-pf', setAttribute(k,v) { this[k] = v; } };
