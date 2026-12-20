@@ -2009,7 +2009,7 @@ async function pageSettings() {
   let r;
   try { r = await api('/api/settings'); } catch (e) { return fail(e); }
   if (gone()) return;
-  const s = r.settings, d = r.devices, cx = r.codex || {};
+  const s = r.settings, d = r.devices;
   const keyLinks = {
     gemini: 'https://aistudio.google.com/apikey',
     groq: 'https://console.groq.com/keys',
@@ -2022,17 +2022,16 @@ async function pageSettings() {
     <div class="row"><label for="editor-choice">Кто делает итог</label><div>
       <select id="editor-choice" class="input" style="width:100%;max-width:420px">
         <option value="claude" translate="no">Claude</option>
-        <option value="codex" translate="no" ${cx.installed ? '' : 'disabled'}>ChatGPT</option>
+        <option value="codex" translate="no">ChatGPT</option>
         ${Object.entries(r.providers || {}).map(([id, p]) => `<option value="${id}" translate="no">${esc(p.name)}</option>`).join('')}
         <option value="openai">Локальная модель</option>
         <option value="none">Без редактора</option>
       </select>
-      <div id="codex-missing" class="help err" ${cx.installed ? 'hidden' : ''}>Qamyal не нашёл команду Codex. Проверьте раздел «Модели и дополнения».</div>
       <div class="help" data-info="claude" hidden>Claude Code <span>(подписка Claude)</span><br>Текст расшифровки (не звук) уходит в Claude.
-        <div style="margin-top:6px"><button class="btn sm" id="claude-sign-in">Войти в Claude</button></div>
+        <div data-cli="claude"></div>
       </div>
       <div class="help" data-info="codex" hidden><span>Codex доступен и на бесплатном тарифе ChatGPT Free. Лимиты зависят от тарифа.</span><br>Текст расшифровки (не звук) уходит в ChatGPT.
-        <div id="codex-sign-in" style="margin-top:6px" ${cx.installed && !cx.logged_in ? '' : 'hidden'}><button class="btn sm" id="cxl">Войти в ChatGPT</button> <span class="help">откроется браузер, вход — на сайте OpenAI</span></div>
+        <div data-cli="codex"></div>
       </div>
       <div id="kimi-options" style="max-width:420px;margin-top:8px" hidden>
         <label class="help" for="kimi-method">Способ подключения</label>
@@ -2214,8 +2213,7 @@ async function pageSettings() {
     };
     $('[data-remove]', box).onclick = () => put({ [id + '_key']: '' }, null, pageSettings);
   });
-  $('#claude-sign-in').onclick = () => claudeLogin();
-  if ($('#cxl')) $('#cxl').onclick = e => { e.preventDefault(); api('/api/codex-login', {}).then(() => toast('Войдите в ChatGPT в открывшемся окне, потом откройте настройки заново')).catch(fail); };
+
   $('#ou').onchange = e => put({ openai_url: e.target.value.trim() });
   $('#om').onchange = e => put({ openai_model: e.target.value.trim() });
   $('#wh').onchange = e => put({ whisper: e.target.checked });
@@ -2402,7 +2400,7 @@ async function pageAbout() {
   };
 }
 
-/** Модели и дополнения: распознавание, Whisper (на выбор из нескольких вариантов), Claude Code.
+/** Модели и дополнения: распознавание, Whisper и подключение выбранного ИИ.
  *  Что скачивается — расписано у каждого пункта: пользователь видит, что ставит к себе. */
 function drawComps(gone) {
   let last = '';
@@ -2418,12 +2416,6 @@ function drawComps(gone) {
     const J = c.jobs || {}, jobOf = (id, model) => J[id + (model ? '-' + model : '')] || {};
     const running = (id, model) => jobOf(id, model).state === 'running';
     const ready = Object.fromEntries(c.items.map(x => [x.id, x.ready]));
-    const codex = c.items.find(x => x.id === 'codex');
-    if (codex) {
-      $('#editor-choice option[value="codex"]').disabled = !codex.ready;
-      $('#codex-missing').hidden = codex.ready;
-      $('#codex-sign-in').hidden = !codex.ready || !!codex.login?.logged_in;
-    }
     const wh = $('#wh');
     if (wh) { wh.disabled = !ready.whisper; wh.closest('div').querySelector('.help').textContent = ready.whisper ? 'Лучше английские слова и имена. Без него обработка почти вдвое быстрее.' : 'Whisper не скачан — его можно скачать выше.'; }
     const box = $('#comps');
@@ -2457,13 +2449,22 @@ function drawComps(gone) {
         ${a.key ? `<div class="advice tip">${icon('screen')}<div><span>Ваш компьютер:</span> ${pc}${m.ram_gb ? `, <span>${m.ram_gb} ГБ памяти</span>` : ''}.<br>
           <span>Советуем:</span> <b translate="no">${esc(a.key)}</b> — <span>${esc(a.why)}</span>.</div></div>` : ''}`;
     };
+    const models = [];
+    for (const x of c.items) {
+      const slot = $(`[data-cli="${x.id}"]`);
+      if (!slot) { models.push(x); continue; }
+      const claude = x.id === 'claude';
+      if (running(x.id)) slot.innerHTML = progress(jobOf(x.id), `data-stop="${x.id}"`);
+      else if (!x.ready) slot.innerHTML = errLine(x.id) +
+        `<button class="btn sm" data-get="${x.id}">${claude ? 'Установить Claude Code' : 'Установить Codex'}</button>`;
+      else if (x.login?.logged_in) slot.innerHTML = `<span class="ok">${icon('check')}Подключено</span>`;
+      else slot.innerHTML = `<button class="btn sm primary" data-login="${x.id}">${claude ? 'Войти в Claude' : 'Войти в ChatGPT'}</button>`;
+    }
     const row = x => {
       let right = '';
       if (x.variants) right = '';
-      else if (x.id === 'claude' && x.ready && x.login && !x.login.logged_in) right = `<button class="btn sm primary" data-login="1">${icon('spark')}Войти</button>`;
-      else if (x.ready) right = `<span class="ok">${icon('check')}${x.id === 'claude' ? 'Подключено' : 'Установлено'}</span>`;
+      else if (x.ready) right = `<span class="ok">${icon('check')}Установлено</span>`;
       else if (running(x.id)) right = progress(jobOf(x.id), `data-stop="${x.id}"`);
-      else if (x.id === 'claude' || x.id === 'codex') right = `<button class="btn sm" data-get="${x.id}">${icon('spark')}Установить</button>`;
       else if (x.id === 'browser') right = `<button class="btn sm primary" data-ext="1">${icon('screen')}Установить</button>`;
       else right = getBtn(`data-get="${x.id}"`, failed(x.id), x.size);
       return `<div class="comp"><div><b class="ctitle">${esc(x.title)}</b>${x.need ? ' <span class="need">нужно</span>' : ''}
@@ -2476,12 +2477,12 @@ function drawComps(gone) {
     };
     box.innerHTML = `<h2>Модели и дополнения</h2>
       <div class="muted small tip" style="margin-bottom:6px">Модели распознавания работают прямо на этом компьютере — записи никуда не уходят. Загрузку можно оставить: она идёт, даже если закрыть окно.</div>
-      ${c.items.map(row).join('')}`;
+      ${models.map(row).join('')}`;
     const act = async (b, path, data, after) => {
       b.disabled = true;
       try { await api(path, data); if (after) after(); last = ''; load(); } catch (e) { b.disabled = false; fail(e); }
     };
-    $$('#comps [data-get]').forEach(b => b.onclick = () => act(b, '/api/components/' + b.dataset.get, { model: b.dataset.model || '' },
+    $$('#comps [data-get], [data-cli] [data-get]').forEach(b => b.onclick = () => act(b, '/api/components/' + b.dataset.get, { model: b.dataset.model || '' },
       b.dataset.get === 'claude' ? () => toast('Ставлю Claude Code — когда закончится, нажмите «Войти»')
         : b.dataset.get === 'codex' ? () => toast('Откроется Терминал: установка Codex, затем вход в ваш аккаунт ChatGPT') : null));
     // Chrome не даёт другим программам открыть chrome://extensions (вместо неё — пустое окно),
@@ -2503,8 +2504,9 @@ function drawComps(gone) {
       $$('[data-copy]', m).forEach(x => x.onclick = () => navigator.clipboard.writeText(x.dataset.copy).then(() => toast('Скопировано')));
       $('#extok', m).onclick = () => m.remove();
     });
-    $$('#comps [data-login]').forEach(b => b.onclick = claudeLogin);
-    $$('#comps [data-stop]').forEach(b => b.onclick = () => act(b, '/api/components/' + b.dataset.stop + '/cancel', { model: b.dataset.model || '' }));
+    $$('[data-cli] [data-login]').forEach(b => b.onclick = b.dataset.login === 'claude' ? claudeLogin
+      : () => act(b, '/api/codex-login', {}, () => toast('Войдите в ChatGPT в открывшемся окне')));
+    $$('#comps [data-stop], [data-cli] [data-stop]').forEach(b => b.onclick = () => act(b, '/api/components/' + b.dataset.stop + '/cancel', { model: b.dataset.model || '' }));
     $$('#comps [data-use]').forEach(b => b.onclick = () => act(b, '/api/components/whisper/use', { model: b.dataset.use },
       () => toast('Whisper ' + b.dataset.use + ' — для следующих записей')));
     $$('#comps [data-del]').forEach(b => b.onclick = () => {

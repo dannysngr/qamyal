@@ -218,7 +218,8 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .advice { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--panel2); font-size: 13px; }
 .advice svg.i { flex: none; margin-top: 2px; color: var(--accent); }
 .comp .need { font-size: 11.5px; color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 1px 6px; margin-left: 4px; }
-.comp .ok { color: var(--ok); display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; }
+[data-cli] { margin-top: 6px; }
+.comp .ok, [data-cli] .ok { color: var(--ok); display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; }
 .comp .dl { text-align: left; display: grid; gap: 5px; }
 .bar.busy > i { background: linear-gradient(90deg, var(--line), var(--accent), var(--line)); background-size: 200% 100%; animation: slide 1.4s linear infinite; }
 @keyframes slide { to { background-position: -200% 0; } }
