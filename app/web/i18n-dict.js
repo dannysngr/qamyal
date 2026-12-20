@@ -457,7 +457,10 @@ const I18N_ROWS = [
   ['Второй черновик', 'Second draft', 'ШолгӀа черновик'],
   ['Распознавать ещё и Whisper', 'Also recognize with Whisper', 'Whisper-ца а билгалдаккха'],
   ['Лучше английские слова и имена. Без него обработка почти вдвое быстрее.', 'Better English words and names. Without it processing is almost twice as fast.', 'Ингалсан дешнаш а, цӀерш а тоьлу. Иза доцуш кечдар шозза сиха ду.'],
-  ['Whisper не скачан — его можно скачать выше.', 'Whisper is not downloaded — you can download it above.', 'Whisper схьа ца яьккхина — лакхахь схьаэца мегар ду.'],
+  ['Whisper не скачан — его можно скачать ниже.', 'Whisper is not downloaded — you can download it below.', 'Whisper схьа ца яьккхина — лахахь схьаэца мегар ду.'],
+  ['Подробнее', 'More information', 'Мадарра'],
+  ['Варианты Whisper', 'Whisper models', 'Whisper моделаш'],
+  ['Голоса для перевода и обучение RVC', 'Translation voices and RVC training', 'Гочдарна аьзнаш а, RVC Ӏамор а'],
 
   // ---------- что скачать (модели и дополнения) ----------
   // ---------- первый запуск ----------

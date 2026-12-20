@@ -2005,6 +2005,7 @@ async function pageGlossary() {
    ===================================================================== */
 
 async function pageSettings() {
+  const helpButton = id => `<button type="button" class="setting-question" aria-label="Подробнее" aria-expanded="false" aria-controls="hint-${id}">?</button>`;
   const gone = pageGuard();
   let r;
   try { r = await api('/api/settings'); } catch (e) { return fail(e); }
@@ -2015,7 +2016,7 @@ async function pageSettings() {
     groq: 'https://console.groq.com/keys',
     openrouter: 'https://openrouter.ai/settings/keys'
   };
-  view.innerHTML = `<div class="page"><div class="head"><h1>Настройки</h1></div>
+  view.innerHTML = `<div class="page" id="settings"><div class="head"><h1>Настройки</h1></div>
     <div class="card"><div class="form">
     <div class="row"><label>Ваше имя</label><div><input class="input" id="un" value="${esc(s.user_name)}" style="max-width:280px">
       <div class="help">Так вас подписывает редактор; по нему же собираются «Мои задачи».</div></div></div>
@@ -2027,10 +2028,10 @@ async function pageSettings() {
         <option value="openai">Локальная модель</option>
         <option value="none">Без редактора</option>
       </select>
-      <div class="help" data-info="claude" hidden>Claude Code <span>(подписка Claude)</span><br>Текст расшифровки (не звук) уходит в Claude.
+      <div data-info="claude" hidden><div class="help">Claude Code <span>(подписка Claude)</span><br>Текст расшифровки (не звук) уходит в Claude.</div>
         <div data-cli="claude"></div>
       </div>
-      <div class="help" data-info="codex" hidden><span>Codex доступен и на бесплатном тарифе ChatGPT Free. Лимиты зависят от тарифа.</span><br>Текст расшифровки (не звук) уходит в ChatGPT.
+      <div data-info="codex" hidden><div class="help"><span>Codex доступен и на бесплатном тарифе ChatGPT Free. Лимиты зависят от тарифа.</span><br>Текст расшифровки (не звук) уходит в ChatGPT.</div>
         <div data-cli="codex"></div>
       </div>
       <div id="kimi-options" style="max-width:420px;margin-top:8px" hidden>
@@ -2079,10 +2080,10 @@ async function pageSettings() {
           <input class="input" id="ou" value="${esc(s.openai_url)}"><input class="input" id="om" value="${esc(s.openai_model)}">
           <span class="help" style="grid-column:1/-1">Обычно: Ollama — <code translate="no">http://localhost:11434/v1</code>, LM Studio — <code translate="no">http://localhost:1234/v1</code>.</span></div></div>
       <div class="help" data-info="none" hidden>Ничего не уходит с компьютера: итог — черновик GigaAM с заменами из словаря. Вопросы и письма недоступны.</div></div></div>
-    <div class="row"><label>Второй черновик</label><div><label class="switch"><input type="checkbox" id="wh" ${s.whisper ? 'checked' : ''}><i></i>Распознавать ещё и Whisper</label>
-      <div class="help">Лучше английские слова и имена. Без него обработка почти вдвое быстрее.</div></div></div>
-    <div class="row"><label>Суфлёр</label><div><label class="switch"><input type="checkbox" id="pf" ${s.prompter !== false ? 'checked' : ''} ${s.editor === 'none' ? 'disabled' : ''}><i></i>Подсказывать ответы во время записи</label>
-      <div class="help">При живой расшифровке выбранный ИИ получает текст разговора, список проектов и сведения из прошлых встреч. Запросы расходуют лимит вашего тарифа.</div></div></div>
+    <div class="row"><div class="setting-label"><span>Второй черновик</span> ${helpButton("wh")}</div><div><label class="switch"><input type="checkbox" id="wh" ${s.whisper ? 'checked' : ''}><i></i>Распознавать ещё и Whisper</label><div class="help" id="wh-missing" hidden>Whisper не скачан — его можно скачать ниже.</div></div>
+      <div class="setting-help" id="hint-wh" hidden>Лучше английские слова и имена. Без него обработка почти вдвое быстрее.</div></div>
+    <div class="row"><div class="setting-label"><span>Суфлёр</span> ${helpButton("pf")}</div><div><label class="switch"><input type="checkbox" id="pf" ${s.prompter !== false ? 'checked' : ''} ${s.editor === 'none' ? 'disabled' : ''}><i></i>Подсказывать ответы во время записи</label></div>
+      <div class="setting-help" id="hint-pf" hidden>При живой расшифровке выбранный ИИ получает текст разговора, список проектов и сведения из прошлых встреч. Запросы расходуют лимит вашего тарифа.</div></div>
     <div class="row"><label>Микрофон</label><div><select class="input" id="mc" style="max-width:420px"><option value="">По умолчанию (${esc(d.default_mic || '—')})</option>
       ${(d.mics || []).map(m => `<option ${m === s.mic_device ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
       ${d.error ? `<div class="help err" style="color:var(--rec)">${esc(d.error)}</div>` : ''}</div></div>
@@ -2091,14 +2092,23 @@ async function pageSettings() {
     <div class="row"><label>Тема</label><div><div class="seg" id="th">
       ${[['system', 'Системная'], ['light', 'Светлая'], ['dark', 'Тёмная']].map(([v, l]) => `<button data-v="${v}" class="${(s.theme || 'system') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div></div>
     <div class="row"><label>Уведомления</label><div><label class="switch"><input type="checkbox" id="nt" ${s.notify ? 'checked' : ''}><i></i>Сообщать, когда расшифровка готова</label></div></div>
-    <div class="row"><label>Подключение MCP</label><div id="mcp"></div></div>
+    <details class="settings-fold" id="mcp-fold" hidden><summary>Подключение MCP</summary><div id="mcp"></div></details>
     <div class="row"><label>Где лежат записи</label><div><code>${esc(r.paths.jobs)}</code> <button class="btn sm" id="of" style="margin-left:8px">${icon('folder')}Открыть</button></div></div>
   </div></div>
   <div class="card comps" id="comps" style="margin-top:14px" hidden></div>
-  <div class="card" style="margin-top:14px"><h2>Проекты</h2>
-    <div class="muted small tip" style="margin-bottom:10px">По описанию ИИ решает, к какому проекту относится разговор. Новые проекты он добавляет сам; здесь их можно переименовать, уточнить описание или удалить (у записей пометка снимется).</div>
+  <div class="card" style="margin-top:14px"><h2><span>Проекты</span> ${helpButton('projects')}</h2>
+    <div class="setting-help" id="hint-projects" hidden>По описанию ИИ решает, к какому проекту относится разговор. Новые проекты он добавляет сам; здесь их можно переименовать, уточнить описание или удалить (у записей пометка снимется).</div>
     <div id="plist" style="display:grid;gap:8px"></div>
-    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn sm" id="padd">Добавить проект</button><button class="btn sm primary" id="psave" disabled>Сохранить проекты</button></div></div></div>`;
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn sm" id="padd">Добавить проект</button><button class="btn sm primary" id="psave" disabled>Сохранить проекты</button></div></div>
+  <details class="card settings-fold" id="voice-fold" hidden><summary>Голоса для перевода и обучение RVC</summary>
+    <div id="voice-models"></div></details></div>`;
+  $('#settings').addEventListener('click', e => {
+    const button = e.target.closest('.setting-question');
+    if (!button) return;
+    const hint = $('#' + button.getAttribute('aria-controls'));
+    hint.hidden = !hint.hidden;
+    button.setAttribute('aria-expanded', String(!hint.hidden));
+  });
   let projs = [];
   const drawProjects = () => {
     $('#plist').innerHTML = projs.map((p, i) => `<div style="display:grid;grid-template-columns:220px 1fr auto auto;gap:8px;align-items:center">
@@ -2233,7 +2243,7 @@ async function pageSettings() {
   });
   $('#of').onclick = () => api('/api/open-folder', {}).catch(fail);
   drawMcp(gone);
-  drawComps(gone);
+  drawComps(gone, helpButton);
 }
 
 /** Настройки → «Подключение MCP»: Qamyal как MCP-сервер. Строка «Claude» — сразу чат (Claude Desktop) и Code
@@ -2242,7 +2252,7 @@ async function pageSettings() {
 async function drawMcp(gone, m) {
   try { m = m || await api('/api/claude-link'); } catch { m = null; }
   if (gone()) return;
-  $('#mcp').closest('.row').hidden = !m;           // сервер не ответил — пустую строку не показываем
+  $('#mcp-fold').hidden = !m;           // сервер не ответил — пустую строку не показываем
   if (!m) return;
   const apps = [['claude', 'Claude', ['desktop', 'code']], ['codex', 'ChatGPT Codex', ['codex']]];
   $('#mcp').innerHTML = `<div class="mcp-list">${apps.map(([k, name, parts]) => {
@@ -2402,7 +2412,7 @@ async function pageAbout() {
 
 /** Модели и дополнения: распознавание, Whisper и подключение выбранного ИИ.
  *  Что скачивается — расписано у каждого пункта: пользователь видит, что ставит к себе. */
-function drawComps(gone) {
+function drawComps(gone, helpButton) {
   let last = '';
   const mb = n => Math.round(n / 1e6);          // как в подписях размеров: 449 МБ = 449 000 000 байт
   const load = async () => {
@@ -2417,7 +2427,8 @@ function drawComps(gone) {
     const running = (id, model) => jobOf(id, model).state === 'running';
     const ready = Object.fromEntries(c.items.map(x => [x.id, x.ready]));
     const wh = $('#wh');
-    if (wh) { wh.disabled = !ready.whisper; wh.closest('div').querySelector('.help').textContent = ready.whisper ? 'Лучше английские слова и имена. Без него обработка почти вдвое быстрее.' : 'Whisper не скачан — его можно скачать выше.'; }
+    if (wh) wh.disabled = !ready.whisper;
+    $('#wh-missing').hidden = !!ready.whisper;
     const box = $('#comps');
     box.hidden = false;
     const progress = (job, stop) => {
@@ -2449,10 +2460,16 @@ function drawComps(gone) {
         ${a.key ? `<div class="advice tip">${icon('screen')}<div><span>Ваш компьютер:</span> ${pc}${m.ram_gb ? `, <span>${m.ram_gb} ГБ памяти</span>` : ''}.<br>
           <span>Советуем:</span> <b translate="no">${esc(a.key)}</b> — <span>${esc(a.why)}</span>.</div></div>` : ''}`;
     };
-    const models = [];
+    const models = [], voices = [];
+    const whisperOpen = $('#whisper-options')?.open;
+    const expanded = new Set($$('#settings .setting-question[aria-expanded="true"]').map(b => b.getAttribute('aria-controls')));
     for (const x of c.items) {
       const slot = $(`[data-cli="${x.id}"]`);
-      if (!slot) { models.push(x); continue; }
+      if (!slot) {
+        if (x.id === 'voices' || x.id === 'rvc') voices.push(x);
+        else models.push(x);
+        continue;
+      }
       const claude = x.id === 'claude';
       if (running(x.id)) slot.innerHTML = progress(jobOf(x.id), `data-stop="${x.id}"`);
       else if (!x.ready) slot.innerHTML = errLine(x.id) +
@@ -2467,22 +2484,35 @@ function drawComps(gone) {
       else if (running(x.id)) right = progress(jobOf(x.id), `data-stop="${x.id}"`);
       else if (x.id === 'browser') right = `<button class="btn sm primary" data-ext="1">${icon('screen')}Установить</button>`;
       else right = getBtn(`data-get="${x.id}"`, failed(x.id), x.size);
-      return `<div class="comp"><div><b class="ctitle">${esc(x.title)}</b>${x.need ? ' <span class="need">нужно</span>' : ''}
-        <div class="help">${esc(x.about)}</div>
-        <ul class="parts">${(x.parts || []).map(p => `<li><b>${esc(p.name)}</b> — <i>${esc(p.what)}</i>
-          <span class="src">${p.size ? `<span>${esc(p.size)}</span> · ` : ''}<span translate="no">${esc(p.from)}</span></span></li>`).join('')}</ul>
-        ${x.note ? `<div class="comp-note tip">${esc(x.note)}</div>` : ''}${x.ready ? '' : errLine(x.id)}</div>
+      return `<div class="comp"><div><b class="ctitle">${esc(x.title)}</b> ${helpButton(x.id)}${x.need ? ' <span class="need">нужно</span>' : ''}
+        ${x.need ? `<div class="help">${esc(x.about)}</div>` : ''}
+        <div class="setting-help" id="hint-${x.id}" hidden>
+        ${x.need ? '' : `<div>${esc(x.about)}</div>`}
+        ${x.parts?.length ? `<ul class="parts">${(x.parts || []).map(p => `<li><b>${esc(p.name)}</b> — <i>${esc(p.what)}</i>
+          <span class="src">${p.size ? `<span>${esc(p.size)}</span> · ` : ''}<span translate="no">${esc(p.from)}</span></span></li>`).join('')}</ul>` : ''}
+        ${x.note ? `<div class="comp-note">${esc(x.note)}</div>` : ''}</div>${x.ready ? '' : errLine(x.id)}</div>
         <div class="comp-r">${right}</div>
-        ${x.variants ? `<div class="variants">${variants(x)}</div>` : ''}</div>`;
+        ${x.variants ? `<details class="settings-fold whisper-options" id="whisper-options" ${(whisperOpen ?? !x.ready) ? 'open' : ''}>
+          <summary><span>Варианты Whisper</span> <span translate="no">${esc(x.variants.find(v => v.active && v.downloaded)?.key || '')}</span></summary>
+          <div class="variants">${variants(x)}</div></details>` : ''}</div>`;
     };
-    box.innerHTML = `<h2>Модели и дополнения</h2>
-      <div class="muted small tip" style="margin-bottom:6px">Модели распознавания работают прямо на этом компьютере — записи никуда не уходят. Загрузку можно оставить: она идёт, даже если закрыть окно.</div>
+    box.innerHTML = `<h2><span>Модели и дополнения</span> ${helpButton('models')}</h2>
+      <div class="setting-help" id="hint-models" hidden>Модели распознавания работают прямо на этом компьютере — записи никуда не уходят. Загрузку можно оставить: она идёт, даже если закрыть окно.</div>
       ${models.map(row).join('')}`;
+    $('#voice-fold').hidden = voices.length === 0;
+    $('#voice-models').innerHTML = voices.map(row).join('');
+    for (const b of $$('#comps .setting-question, #voice-models .setting-question')) {
+      const id = b.getAttribute('aria-controls');
+      if (expanded.has(id)) {
+        $('#' + id).hidden = false;
+        b.setAttribute('aria-expanded', 'true');
+      }
+    }
     const act = async (b, path, data, after) => {
       b.disabled = true;
       try { await api(path, data); if (after) after(); last = ''; load(); } catch (e) { b.disabled = false; fail(e); }
     };
-    $$('#comps [data-get], [data-cli] [data-get]').forEach(b => b.onclick = () => act(b, '/api/components/' + b.dataset.get, { model: b.dataset.model || '' },
+    $$('#comps [data-get], #voice-models [data-get], [data-cli] [data-get]').forEach(b => b.onclick = () => act(b, '/api/components/' + b.dataset.get, { model: b.dataset.model || '' },
       b.dataset.get === 'claude' ? () => toast('Ставлю Claude Code — когда закончится, нажмите «Войти»')
         : b.dataset.get === 'codex' ? () => toast('Откроется Терминал: установка Codex, затем вход в ваш аккаунт ChatGPT') : null));
     // Chrome не даёт другим программам открыть chrome://extensions (вместо неё — пустое окно),
@@ -2506,7 +2536,7 @@ function drawComps(gone) {
     });
     $$('[data-cli] [data-login]').forEach(b => b.onclick = b.dataset.login === 'claude' ? claudeLogin
       : () => act(b, '/api/codex-login', {}, () => toast('Войдите в ChatGPT в открывшемся окне')));
-    $$('#comps [data-stop], [data-cli] [data-stop]').forEach(b => b.onclick = () => act(b, '/api/components/' + b.dataset.stop + '/cancel', { model: b.dataset.model || '' }));
+    $$('#comps [data-stop], #voice-models [data-stop], [data-cli] [data-stop]').forEach(b => b.onclick = () => act(b, '/api/components/' + b.dataset.stop + '/cancel', { model: b.dataset.model || '' }));
     $$('#comps [data-use]').forEach(b => b.onclick = () => act(b, '/api/components/whisper/use', { model: b.dataset.use },
       () => toast('Whisper ' + b.dataset.use + ' — для следующих записей')));
     $$('#comps [data-del]').forEach(b => b.onclick = () => {

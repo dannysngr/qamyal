@@ -12,9 +12,10 @@ const $ = (k, b = ui) => {
 const $$ = k => k === '[data-info]' || k === '[data-provider]' ? boxes : [];
 const drawMcp = () => {}, toast = () => {}, errors = [], fail = e => errors.push(e);
 const config = { editor: 'claude' }, calls = [];
-ui['#wh'] = { closest: () => ({ querySelector: () => ({}) }) };
+ui['#settings'] = { addEventListener(type, fn) { this[type] = fn; } };
 const cli = ['claude', 'codex'].map(id => ({ id, title: id, ready: false }));
-const components = { items: [...cli, { id: 'speech', title: 'GigaAM', ready: true }] };
+const components = { items: [...cli, { id: 'speech', title: 'GigaAM', ready: true },
+  { id: 'voices', title: 'Ryan', ready: false }, { id: 'rvc', title: 'RVC', ready: true }] };
 let refresh;
 const every = (ms, fn) => { refresh = fn; };
 async function api(url, patch) {
@@ -36,6 +37,18 @@ const render = eval(page + comps + '\npageSettings');
   assert.match(view.innerHTML, /<option value="codex"[^>]*>ChatGPT/);
   assert.doesNotMatch(view.innerHTML, /<option value="codex"[^>]*disabled/);
   assert.match($('#comps').innerHTML, /GigaAM/);
+  assert.doesNotMatch($('#comps').innerHTML, /Ryan|RVC/);
+  assert.match($('#voice-models').innerHTML, /Ryan.*data-get="voices".*RVC/s);
+  assert.match(view.innerHTML, /<details [^>]*id="mcp-fold" hidden>/);
+  assert.match(view.innerHTML, /id="plist".*<details [^>]*id="voice-fold" hidden>/s);
+  assert.match(view.innerHTML, /id="hint-pf" hidden>При живой расшифровке/);
+  const hint = $('#hint-pf'), btn = { getAttribute: () => 'hint-pf', setAttribute(k,v) { this[k] = v; } };
+  hint.hidden = true;
+  for (const expanded of [true, false]) {
+    $('#settings').click({ target: { closest: () => btn } });
+    assert.equal(hint.hidden, !expanded);
+    assert.equal(btn['aria-expanded'], String(expanded));
+  }
   assert.doesNotMatch($('#comps').innerHTML, /claude|codex/i);
   for (const x of cli) {
     const slot = $(`[data-cli="${x.id}"]`);

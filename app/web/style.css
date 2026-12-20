@@ -418,6 +418,30 @@ canvas.wave { width: 100%; height: 64px; display: block; cursor: pointer; }
 .sample .chip { height: 20px; font-size: 11px; }
 .gloss-add { display: grid; grid-template-columns: 1fr 1fr 1.4fr auto; gap: 8px; }
 textarea.gloss { width: 100%; min-height: 56vh; font: 13.5px/1.55 Consolas, "Cascadia Mono", monospace; }
+#settings .form { gap: 12px; }
+#settings .row { row-gap: 4px; }
+#settings .comp { padding: 12px 0; }
+#settings .comp:last-child { padding-bottom: 0; }
+#settings .row:has(> div > .switch) > label { padding-top: 0; }
+.setting-label, .settings-fold > summary { font-weight: 600; }
+.setting-question {
+  display: inline-grid; place-items: center; vertical-align: middle; margin-left: 3px;
+  width: 21px; height: 21px; padding: 0; border-radius: 50%; border: 1px solid var(--line);
+  background: var(--panel2); color: var(--muted); font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer;
+}
+.setting-question:hover, .setting-question[aria-expanded="true"] {
+  color: var(--accent); background: var(--accent-soft); border-color: currentColor;
+}
+.setting-help { grid-column: 1 / -1; margin: 6px 0 10px; padding: 9px 12px;
+  background: var(--panel2); color: var(--muted); border-radius: 8px; font-size: 13px; line-height: 1.5; }
+.setting-help .parts { margin-top: 0; }
+.settings-fold > summary { cursor: pointer; width: fit-content; }
+.settings-fold > summary::marker { color: var(--muted); }
+.settings-fold > summary:hover { color: var(--accent); }
+.settings-fold[open] > summary { margin-bottom: 10px; }
+#voice-fold > summary { font-size: 15px; }
+#settings .whisper-options { grid-column: 1 / -1; }
+#settings .whisper-options > summary { font-size: 13px; color: var(--accent); }
 .form { display: grid; gap: 18px; max-width: 720px; }
 .form .row { display: grid; grid-template-columns: 220px 1fr; gap: 16px; align-items: start; }
 .form .row > label { padding-top: 7px; font-weight: 600; }
