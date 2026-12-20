@@ -2083,7 +2083,7 @@ async function pageSettings() {
   </div></div>
   <div class="card comps" id="comps" style="margin-top:14px" hidden></div>
   <div class="card"><div class="form">
-    <div class="row"><div class="setting-label"><span>Второй черновик</span> ${helpButton("wh")}</div><div><label class="switch"><input type="checkbox" id="wh" ${s.whisper ? 'checked' : ''}><i></i>Распознавать ещё и Whisper</label><div class="help" id="wh-missing" hidden>Whisper не скачан — его можно скачать ниже.</div></div>
+    <div class="row"><div class="setting-label"><span>Второй черновик</span> ${helpButton("wh")}</div><div><label class="switch"><input type="checkbox" id="wh" ${s.whisper ? 'checked' : ''}><i></i>Распознавать ещё и Whisper</label><div class="help" id="wh-missing" hidden>Выберите или скачайте модель Whisper в разделе «Модели и дополнения».</div></div>
       <div class="setting-help" id="hint-wh" hidden>Лучше английские слова и имена. Без него обработка почти вдвое быстрее.</div></div>
     <div class="row"><div class="setting-label"><span>Суфлёр</span> ${helpButton("pf")}</div><div><label class="switch"><input type="checkbox" id="pf" ${s.prompter !== false ? 'checked' : ''} ${s.editor === 'none' ? 'disabled' : ''}><i></i>Подсказывать ответы во время записи</label></div>
       <div class="setting-help" id="hint-pf" hidden>При живой расшифровке выбранный ИИ получает текст разговора, список проектов и сведения из прошлых встреч. Запросы расходуют лимит вашего тарифа.</div></div>
@@ -2096,7 +2096,7 @@ async function pageSettings() {
       ${[['system', 'Системная'], ['light', 'Светлая'], ['dark', 'Тёмная']].map(([v, l]) => `<button data-v="${v}" class="${(s.theme || 'system') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div></div>
     <div class="row"><label>Уведомления</label><div><label class="switch"><input type="checkbox" id="nt" ${s.notify ? 'checked' : ''}><i></i>Сообщать, когда расшифровка готова</label></div></div>
     <div class="row" id="mcp-row">
-      <label for="mcp-choice"><span>Подключение MCP</span></label>
+      <div class="setting-label"><label for="mcp-choice">Подключение MCP</label> ${helpButton('mcp')}</div>
       <div><select class="input" id="mcp-choice" style="width:100%;max-width:420px">
         <option value="">Выберите приложение</option>
         <option value="claude" translate="no">Claude</option>
@@ -2105,6 +2105,7 @@ async function pageSettings() {
         <option value="openai">Локальная модель</option>
       </select>
       <div id="mcp" role="status"></div></div>
+      <div class="setting-help" id="hint-mcp" hidden>MCP позволяет ИИ в другом приложении искать записи в Qamyal, читать расшифровки и менять задачи. Данные для ответа могут попасть в чат. Для создания итогов подключать MCP не нужно.</div>
     </div>
     <div class="row"><label>Где лежат записи</label><div><code>${esc(r.paths.jobs)}</code> <button class="btn sm" id="of" style="margin-left:8px">${icon('folder')}Открыть</button></div></div>
   </div></div>
@@ -2131,7 +2132,7 @@ async function pageSettings() {
     $$('#plist input').forEach(x => x.oninput = () => { projs[+x.dataset.i][x.dataset.f] = x.value; $('#psave').disabled = false; });
     $$('#plist [data-del]').forEach(b => b.onclick = () => { projs.splice(+b.dataset.del, 1); $('#psave').disabled = false; drawProjects(); });
   };
-  api('/api/projects').then(x => { projs = x.projects.map(p => ({ ...p, old: p.name })); drawProjects(); }).catch(fail);
+  const projectsReady = api('/api/projects').then(x => { projs = x.projects.map(p => ({ ...p, old: p.name })); drawProjects(); }).catch(fail);
   $('#padd').onclick = () => { projs.push({ name: '', about: '' }); drawProjects(); $$('#plist input[data-f=name]').pop().focus(); };
   $('#psave').onclick = () => api('/api/projects', { items: projs }).then(x => {
     projs = x.projects.map(p => ({ ...p, old: p.name })); drawProjects(); $('#psave').disabled = true; toast('Проекты сохранены');
@@ -2251,11 +2252,41 @@ async function pageSettings() {
   });
   $$('#lg button').forEach(b => b.onclick = () => {
     if (b.dataset.v === window.LANG) return;
-    api('/api/settings', { lang: b.dataset.v }).then(() => { store('lang', b.dataset.v); location.reload(); }).catch(fail);
+    api('/api/settings', { lang: b.dataset.v }).then(() => {
+      store('lang', b.dataset.v);
+      if (!gone()) {
+        // Высота переведённых строк меняется. Привязываемся к переключателю языка.
+        const position = {
+          top: $('#lg').getBoundingClientRect().top, scroll: view.scrollTop,
+          whisper: $('#whisper-options')?.open, voices: $('#voice-fold').open,
+          mcp: $('#mcp-choice').value,
+          hints: $$('#settings .setting-question[aria-expanded="true"]').map(el => el.getAttribute('aria-controls'))
+        };
+        history.replaceState({ ...history.state, settingsPosition: position }, '');
+      }
+      location.reload();
+    }).catch(fail);
   });
   $('#of').onclick = () => api('/api/open-folder', {}).catch(fail);
-  drawMcp(gone);
-  drawComps(gone, helpButton);
+  const position = window.history?.state?.settingsPosition;
+  if (position) {
+    history.replaceState({ ...history.state, settingsPosition: null }, '');
+    $('#mcp-choice').value = position.mcp;
+    $('#voice-fold').open = position.voices;
+    view.scrollTop = position.scroll;
+  }
+  const ready = Promise.all([projectsReady, drawMcp(gone), drawComps(gone, helpButton)]);
+  if (position) {
+    await ready;
+    if (gone()) return;
+    if (position.whisper && $('#whisper-options')) $('#whisper-options').open = true;
+    for (const button of $$('#settings .setting-question')) {
+      if (position.hints.includes(button.getAttribute('aria-controls'))) button.click();
+    }
+    requestAnimationFrame(() => {
+      if (!gone()) view.scrollTop += $('#lg').getBoundingClientRect().top - position.top;
+    });
+  }
 }
 
 /** Выбор клиента только показывает настройки. Доступ даёт отдельная кнопка. */
@@ -2280,8 +2311,7 @@ async function drawMcp(gone) {
     const installed = parts.filter(p => m[p + '_installed']);
     const on = installed.length && installed.every(p => m[p]);
     box.innerHTML = `<div class="mcp-app"><span class="muted small"><b translate="no">${esc(name)}</b> · <span>${on ? 'подключён' : installed.length ? 'установлен, можно подключить' : 'не установлен'}</span></span>
-      ${installed.length ? `<button class="btn sm${on ? ' ghost' : ' primary'}" id="mcp-toggle">${on ? 'Отключить' : 'Подключить'}</button>` : ''}</div>
-      <div class="help">Можно искать по записям, читать расшифровки и задачи, отмечать и добавлять задачи.</div>`;
+      ${installed.length ? `<button class="btn sm${on ? ' ghost' : ' primary'}" id="mcp-toggle">${on ? 'Отключить' : 'Подключить'}</button>` : ''}</div>`;
     if (!installed.length) return;
     const btn = $('#mcp-toggle');
     btn.onclick = async () => {
@@ -2492,6 +2522,14 @@ function drawComps(gone, helpButton) {
     };
     const models = [], voices = [];
     const whisperOpen = $('#whisper-options')?.open;
+    const whisperOptions = x => {
+      const table = `<div class="variants">${variants(x)}</div>`;
+      if (!x.variants.some(v => v.downloaded)) return table;
+      const active = x.variants.find(v => v.active && v.downloaded);
+      return `<details class="settings-fold whisper-options" id="whisper-options" ${whisperOpen ? 'open' : ''}>
+        <summary><span>Варианты Whisper</span> <span translate="no">${esc(active?.key || '')}</span></summary>
+        ${table}</details>`;
+    };
     const expanded = new Set($$('#settings .setting-question[aria-expanded="true"]').map(b => b.getAttribute('aria-controls')));
     for (const x of c.items) {
       const slot = $(`[data-cli="${x.id}"]`);
@@ -2522,9 +2560,7 @@ function drawComps(gone, helpButton) {
           <span class="src">${p.size ? `<span>${esc(p.size)}</span> · ` : ''}<span translate="no">${esc(p.from)}</span></span></li>`).join('')}</ul>` : ''}
         ${x.note ? `<div class="comp-note">${esc(x.note)}</div>` : ''}</div>${x.ready ? '' : errLine(x.id)}</div>
         <div class="comp-r">${right}</div>
-        ${x.variants ? `<details class="settings-fold whisper-options" id="whisper-options" ${(whisperOpen ?? !x.ready) ? 'open' : ''}>
-          <summary><span>Варианты Whisper</span> <span translate="no">${esc(x.variants.find(v => v.active && v.downloaded)?.key || '')}</span></summary>
-          <div class="variants">${variants(x)}</div></details>` : ''}</div>`;
+        ${x.variants ? whisperOptions(x) : ''}</div>`;
     };
     box.innerHTML = `<h2><span>Модели и дополнения</span> ${helpButton('models')}</h2>
       <div class="setting-help" id="hint-models" hidden>Модели распознавания работают прямо на этом компьютере — записи никуда не уходят. Загрузку можно оставить: она идёт, даже если закрыть окно.</div>
@@ -2573,8 +2609,8 @@ function drawComps(gone, helpButton) {
       if (confirm(`Удалить Whisper ${b.dataset.del} с компьютера? Его можно будет скачать снова.`)) act(b, '/api/components/whisper/delete', { model: b.dataset.del });
     });
   };
-  load();
   every(1500, load);
+  return load();
 }
 
 /* ---------- старт ---------- */
