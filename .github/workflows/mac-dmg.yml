@@ -28,7 +28,14 @@ jobs:
           cp -R third_party/gigaam kit/gigaam
 
       - name: Сборка образа
-        run: bash kit/mac/build_dmg.sh kit out
+        run: |
+          # При временной занятости ресурса (EBUSY) повторяем сборку один раз.
+          bash kit/mac/build_dmg.sh kit out || {
+            status=$?
+            if [ "$status" -ne 16 ]; then exit "$status"; fi
+            sleep 5
+            bash kit/mac/build_dmg.sh kit out
+          }
 
       - name: Проверка образа — поставить и запустить, как пользователь
         run: |
