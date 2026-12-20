@@ -2027,12 +2027,12 @@ async function pageSettings() {
         <option value="openai">Локальная модель</option>
         <option value="none">Без редактора</option>
       </select>
-      ${!cx.installed ? '<div class="help err">Codex на этом компьютере не установлен.</div>' : ''}
+      <div id="codex-missing" class="help err" ${cx.installed ? 'hidden' : ''}>Qamyal не нашёл команду Codex. Проверьте раздел «Модели и дополнения».</div>
       <div class="help" data-info="claude" hidden>Claude Code <span>(подписка Claude)</span><br>Текст расшифровки (не звук) уходит в Claude.
         <div style="margin-top:6px"><button class="btn sm" id="claude-sign-in">Войти в Claude</button></div>
       </div>
       <div class="help" data-info="codex" hidden><span>Codex доступен и на бесплатном тарифе ChatGPT Free. Лимиты зависят от тарифа.</span><br>Текст расшифровки (не звук) уходит в ChatGPT.
-        ${cx.installed && !cx.logged_in ? `<div style="margin-top:6px"><button class="btn sm" id="cxl">Войти в ChatGPT</button> <span class="help">откроется браузер, вход — на сайте OpenAI</span></div>` : ''}
+        <div id="codex-sign-in" style="margin-top:6px" ${cx.installed && !cx.logged_in ? '' : 'hidden'}><button class="btn sm" id="cxl">Войти в ChatGPT</button> <span class="help">откроется браузер, вход — на сайте OpenAI</span></div>
       </div>
       <div id="kimi-options" style="max-width:420px;margin-top:8px" hidden>
         <label class="help" for="kimi-method">Способ подключения</label>
@@ -2417,6 +2417,12 @@ function drawComps(gone) {
     const J = c.jobs || {}, jobOf = (id, model) => J[id + (model ? '-' + model : '')] || {};
     const running = (id, model) => jobOf(id, model).state === 'running';
     const ready = Object.fromEntries(c.items.map(x => [x.id, x.ready]));
+    const codex = c.items.find(x => x.id === 'codex');
+    if (codex) {
+      $('#editor-choice option[value="codex"]').disabled = !codex.ready;
+      $('#codex-missing').hidden = codex.ready;
+      $('#codex-sign-in').hidden = !codex.ready || !!codex.login?.logged_in;
+    }
     const wh = $('#wh');
     if (wh) { wh.disabled = !ready.whisper; wh.closest('div').querySelector('.help').textContent = ready.whisper ? 'Лучше английские слова и имена. Без него обработка почти вдвое быстрее.' : 'Whisper не скачан — его можно скачать выше.'; }
     const box = $('#comps');

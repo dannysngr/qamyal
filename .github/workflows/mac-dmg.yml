@@ -18,6 +18,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Проверка поиска Codex из Dock
+        run: python3 tests/test_mac_codex.py
+
       - name: Комплект (как mac/make_kit.ps1)
         run: |
           mkdir -p kit

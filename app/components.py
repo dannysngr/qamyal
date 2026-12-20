@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from common import JOBS, MODELS, ROOT, find_claude, find_codex, load_settings, read_json, save_settings, write_json
+from common import JOBS, MODELS, ROOT, codex_status, find_claude, find_codex, load_settings, read_json, save_settings, write_json
 from sysdeps import IS_WIN, find_program, gui_python, machine_info, open_console, pid_alive, spawn_detached
 
 STATUS_DIR = JOBS / ".downloads"            # ход каждой загрузки — своим файлом: качать можно всё сразу
@@ -286,6 +286,7 @@ def status() -> dict:
     by_id["browser"]["folder"] = str(EXTENSION)
     import claude_auth
     by_id["claude"]["login"] = claude_auth.status()
+    by_id["codex"]["login"] = codex_status(load_settings())
     return {"items": items, "jobs": all_jobs}
 
 

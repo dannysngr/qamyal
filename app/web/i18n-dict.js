@@ -443,7 +443,7 @@ const I18N_ROWS = [
   ['(подписка Claude)', '(Claude subscription)', '(Claude подписка)'],
   ['Текст расшифровки (не звук) уходит в Claude.', 'The transcript text (not the audio) is sent to Claude.', 'Расшифровкин текст (аз дац) Claude-не доьду.'],
   ['Текст расшифровки (не звук) уходит в ChatGPT.', 'The transcript text (not the audio) is sent to ChatGPT.', 'Расшифровкин текст (аз дац) ChatGPT-не доьду.'],
-  ['Codex на этом компьютере не установлен.', 'Codex is not installed on this computer.', 'ХӀокху компьютерехь Codex дӀахӀоттийна дац.'],
+  ['Qamyal не нашёл команду Codex. Проверьте раздел «Модели и дополнения».', 'Qamyal could not find the Codex command. Check Models and add-ons.', 'Qamyal-на Codex команда ца карийна. «Моделаш а, тӀетохарш а» талла.'],
   ['Войти в ChatGPT', 'Sign in to ChatGPT', 'ChatGPT-е чувала'],
   ['откроется браузер, вход — на сайте OpenAI', 'a browser will open; sign in on the OpenAI site', 'браузер схьайоьллур ю, чувалар — OpenAI сайтехь'],
   ['Локальная модель', 'Local model', 'Меттигера модель'],

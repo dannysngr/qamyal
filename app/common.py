@@ -125,7 +125,7 @@ def find_claude(s: dict) -> str:
 def find_codex(s: dict) -> str:
     """Где лежит Codex CLI (аккаунт ChatGPT); пустая строка — не установлен."""
     exe = s.get("codex_exe")
-    if exe and Path(exe).exists():
+    if exe and Path(exe).is_file() and os.access(exe, os.X_OK):
         return exe
     return find_program("codex", [ROOT / "tools" / "codex" / ("codex.exe" if IS_WIN else "codex")])
 
