@@ -185,8 +185,7 @@ class Recorder:
                     self.subs = None
                 try:                                 # суфлёр слушает живую расшифровку; он необязателен
                     import prompter
-                    if prompter.available():
-                        self.prompter = prompter.Prompter(self.live, self.name)
+                    self.prompter = prompter.Prompter(self.live, self.name)
                 except Exception:  # noqa: BLE001
                     self.prompter = None
                 PAUSE.write_text(str(os.getpid()))   # обработчику — пауза, процессор нужен здесь

@@ -696,7 +696,7 @@ const I18N_ROWS = [
   ['Определяю проект…', 'Working out the project…', 'Проект билгалйоккху…'],
   ['Готовлю подсказку…', 'Preparing a hint…', 'Хьехам кечбо…'],
   ['Подсказывать ответы во время записи', 'Suggest answers while recording', 'ДӀаязъечу хенахь жоьпаш хьеха'],
-  ['Когда идёт живая расшифровка, Claude сам понимает, о каком проекте разговор, ловит вопросы и подсказывает ответ по прошлым встречам. Нужен Claude Code; во время записи уходит текст живой расшифровки.', 'During live transcription, Claude works out which project the conversation is about, catches questions and suggests answers from past meetings. Requires Claude Code; the live transcript text is sent while recording.', 'Дийна расшифровка йолчу хенахь Claude-с ша кхета къамел муьлхачу проектах лаьцна ду, хаттарш лаьцна, хьалхарчу цхьаьнакхетарийн буха тӀехь жоп хьоьху. Claude Code оьшу; дӀаязъечу хенахь дийнчу расшифровкан текст доьду.'],
+  ["При живой расшифровке выбранный ИИ получает текст разговора, список проектов и сведения из прошлых встреч. Запросы расходуют лимит вашего тарифа.", "During live transcription, the selected AI receives the conversation text, project list and details from previous meetings. Requests count toward your plan limits.", "Дийна расшифровка йолчу хенахь хаьржинчу ИИ-на къамелан текст, проектийн могӀам а, хьалхарчу цхьаьнакхетарийн хаамаш а дӀало. Дехарш тарифан лимитехь лорду."],
   ['Начинаю обновление…', 'Starting the update…', 'Карлаяккхар доладо…'],
   ['Скачиваю новую версию…', 'Downloading the new version…', 'Керла верси чудоккху…'],
   ['Ставлю новую версию…', 'Installing the new version…', 'Керла верси хӀоттайо…'],

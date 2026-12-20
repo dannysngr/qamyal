@@ -67,7 +67,7 @@ DEFAULT_SETTINGS = {
     "lang": "ru",                            # язык интерфейса: ru | en | ce (нохчийн)
     "rec_source": "mic",                     # mic | system | both
     "rec_live": False,                       # живая расшифровка во время записи (включает сам пользователь)
-    "prompter": True,                        # суфлёр: подсказки на вопросы во время записи (нужны живая расшифровка и Claude)
+    "prompter": True,                        # суфлёр: подсказки на вопросы во время записи (нужна живая расшифровка)
     "live_lang": "ru",                       # язык разговора для живого текста: ru — GigaAM, auto или код — Whisper
     "live_translate": "",                    # субтитры: перевод живого текста на этот язык, пусто — без перевода
     "interpret_lang": "en",                  # перевод голосом в звонок — на какой язык
@@ -112,7 +112,14 @@ def load_settings() -> dict:
         except (OSError, ValueError):
             pass
     else:
+        s["prompter_migrated"] = True
         save_settings(s)
+    # Раньше для остальных редакторов флажок всегда показывался выключенным.
+    # Не начинаем отправлять живой текст из-за старого скрытого значения True.
+    if not s.get("prompter_migrated"):
+        if s["editor"] != "claude":
+            s["prompter"] = False
+        s["prompter_migrated"] = True
     return s
 
 

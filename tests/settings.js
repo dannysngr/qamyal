@@ -31,11 +31,15 @@ const render = eval(page + '\npageSettings');
     assert.ok(view.innerHTML.includes('data-provider="' + id + '"'));
   }
   assert.ok(view.innerHTML.includes('ChatGPT Free'));
-  for (const mode of modes.slice(1)) choose(mode);
+  for (const mode of modes.slice(1)) {
+    choose(mode);
+    assert.equal($('#pf').disabled, mode === 'none');
+    assert.equal($('#pf').checked, mode !== 'none');
+  }
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls, ['codex', 'kimi_code', 'deepseek', 'gemini', 'groq', 'openrouter', 'openai', 'none']);
   assert.equal(errors.length, 1);
-  assert.equal($('#pf').disabled, true);
+  assert.equal($('#pf').disabled, false);
   assert.equal($('#localcfg').style.display, 'grid');
   assert.equal(select.value, 'openai');
   choose('kimi');
@@ -44,6 +48,7 @@ const render = eval(page + '\npageSettings');
   $('#kimi-method').value = 'kimi';
   $('#kimi-method').onchange();
   assert.equal(boxes[0].hidden, false);
+  assert.equal($('#pf').disabled, false);
   assert.equal(boxes[1].hidden, true);
   choose('claude');
   assert.equal($('#pf').disabled, false);

@@ -130,9 +130,9 @@ def call_codex(system: str, prompt: str, s: dict) -> str:
                 f"Сразу дай ответ в требуемом виде.\n\n{prompt}")
         try:
             p = subprocess.run(cmd + ["-"], input=task.encode("utf-8"), capture_output=True, cwd=cwd,
-                               timeout=1800, **HIDDEN)
+                               timeout=120 if s.get("_live") else 1800, **HIDDEN)
         except subprocess.TimeoutExpired:
-            raise EditorError("ChatGPT не ответил за 30 минут")
+            raise EditorError("ChatGPT не ответил за 2 минуты" if s.get("_live") else "ChatGPT не ответил за 30 минут")
         except OSError as e:
             raise EditorError(f"Не удалось запустить Codex: {e}") from e
         text = out_file.read_text(encoding="utf-8").strip() if out_file.exists() else ""
@@ -186,9 +186,9 @@ def call_kimi(system: str, prompt: str, s: dict) -> str:
                "--output-format", "stream-json", "--prompt", "Обработай переданные данные."]
         try:
             p = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, cwd=tmp,
-                               timeout=1800, **HIDDEN)
+                               timeout=120 if s.get("_live") else 1800, **HIDDEN)
         except subprocess.TimeoutExpired:
-            raise EditorError("Kimi не ответил за 30 минут") from None
+            raise EditorError("Kimi не ответил за 2 минуты" if s.get("_live") else "Kimi не ответил за 30 минут") from None
         except OSError as e:
             raise EditorError(f"Не удалось запустить Kimi Code: {e}") from e
     if p.returncode:
@@ -267,7 +267,8 @@ def call_openai(system: str, prompt: str, s: dict) -> str:
         req = urllib.request.Request(url.rstrip("/") + "/chat/completions",
                                      data=json.dumps(payload).encode(), headers=headers)
         opener = urllib.request.build_opener(NoRedirect)
-        with opener.open(req, timeout=60 if s.get("_check_access") else 4 * 3600) as r:
+        timeout = 60 if s.get("_check_access") else (120 if s.get("_live") else 4 * 3600)
+        with opener.open(req, timeout=timeout) as r:
             choice = json.load(r)["choices"][0]
             if choice.get("finish_reason") == "length":
                 raise EditorError(f"{name}: ответ превысил лимит длины")

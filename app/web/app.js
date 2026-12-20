@@ -836,8 +836,8 @@ function pageRec() {
       $('#lag').textContent = st.live_ready && st.live_lag > 4 ? `отстаёт на ${Math.round(st.live_lag)} с` : '';
     }
     const pr = st.prompter;
+    if ($('#sf')) $('#sf').hidden = !pr;
     if (pr && $('#sf')) {
-      $('#sf').hidden = false;
       $('#sfp').textContent = pr.project ? '· ' + pr.project : '';
       $('#sfs').innerHTML = pr.error ? `<span style="color:var(--rec)">${esc(pr.error)}</span>` : esc(pr.busy || (pr.hints.length ? '' : 'жду вопросов'));
       if (pr.hints.length !== hintsN) {
@@ -2082,8 +2082,8 @@ async function pageSettings() {
       <div class="help" data-info="none" hidden>Ничего не уходит с компьютера: итог — черновик GigaAM с заменами из словаря. Вопросы и письма недоступны.</div></div></div>
     <div class="row"><label>Второй черновик</label><div><label class="switch"><input type="checkbox" id="wh" ${s.whisper ? 'checked' : ''}><i></i>Распознавать ещё и Whisper</label>
       <div class="help">Лучше английские слова и имена. Без него обработка почти вдвое быстрее.</div></div></div>
-    <div class="row"><label>Суфлёр</label><div><label class="switch"><input type="checkbox" id="pf" ${s.prompter !== false ? 'checked' : ''} ${s.editor === 'claude' ? '' : 'disabled'}><i></i>Подсказывать ответы во время записи</label>
-      <div class="help">Когда идёт живая расшифровка, Claude сам понимает, о каком проекте разговор, ловит вопросы и подсказывает ответ по прошлым встречам. Нужен Claude Code; во время записи уходит текст живой расшифровки.</div></div></div>
+    <div class="row"><label>Суфлёр</label><div><label class="switch"><input type="checkbox" id="pf" ${s.prompter !== false ? 'checked' : ''} ${s.editor === 'none' ? 'disabled' : ''}><i></i>Подсказывать ответы во время записи</label>
+      <div class="help">При живой расшифровке выбранный ИИ получает текст разговора, список проектов и сведения из прошлых встреч. Запросы расходуют лимит вашего тарифа.</div></div></div>
     <div class="row"><label>Микрофон</label><div><select class="input" id="mc" style="max-width:420px"><option value="">По умолчанию (${esc(d.default_mic || '—')})</option>
       ${(d.mics || []).map(m => `<option ${m === s.mic_device ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
       ${d.error ? `<div class="help err" style="color:var(--rec)">${esc(d.error)}</div>` : ''}</div></div>
@@ -2163,8 +2163,8 @@ async function pageSettings() {
     $('#kimi-options').hidden = !kimi;
     if (kimi) kimiMethod.value = mode;
     $('#localcfg').style.display = mode === 'openai' ? 'grid' : 'none';
-    $('#pf').disabled = mode !== 'claude';
-    $('#pf').checked = mode === 'claude' && s.prompter !== false;
+    $('#pf').disabled = mode === 'none';
+    $('#pf').checked = mode !== 'none' && s.prompter !== false;
     $$('[data-info]').forEach(box => box.hidden = box.dataset.info !== mode);
   }
   showEditor(s.editor);
@@ -2219,7 +2219,8 @@ async function pageSettings() {
   $('#ou').onchange = e => put({ openai_url: e.target.value.trim() });
   $('#om').onchange = e => put({ openai_model: e.target.value.trim() });
   $('#wh').onchange = e => put({ whisper: e.target.checked });
-  $('#pf').onchange = e => put({ prompter: e.target.checked });
+  $('#pf').onchange = e => put({ prompter: e.target.checked }, null, null,
+    () => { $('#pf').checked = !$('#pf').disabled && s.prompter !== false; });
   $('#mc').onchange = e => put({ mic_device: e.target.value });
   $('#nt').onchange = e => put({ notify: e.target.checked });
   $$('#th button').forEach(b => b.onclick = () => {
