@@ -324,7 +324,9 @@ def find_program(name: str, extra: list = ()) -> str:
     if IS_MAC and name == "codex":
         # У Codex Desktop CLI находится внутри пакета, его нет в PATH из Dock.
         for folder in (Path("/Applications"), home / "Applications"):
-            places.append(folder / "Codex.app" / "Contents" / "Resources" / "codex")
+            places.append(folder / "Codex.app/Contents/Resources/codex")
+            # В объединённом приложении ChatGPT CLI запускается через встроенный скрипт.
+            places.append(folder / "ChatGPT.app/Contents/Resources/codex-cli/bin/codex")
         places += [home / ".codex/bin/codex", home / ".cargo/bin/codex"]
     if IS_WIN and name == "codex" and os.environ.get("LOCALAPPDATA"):
         # Codex Desktop хранит CLI в каталоге версии, вне обычного PATH.

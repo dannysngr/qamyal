@@ -23,13 +23,15 @@ class MacCodexTests(unittest.TestCase):
             self.addCleanup(ctx.stop)
 
     def test_system_app(self):
-        expected = Path("/Applications/Codex.app/Contents/Resources/codex")
-        with patch.object(Path, "is_file", lambda p: p == expected), patch("os.access", return_value=True):
-            self.assertEqual(sysdeps.find_program("codex"), str(expected))
-            self.assertEqual(sysdeps.find_program("claude"), "")
+        for path in ("/Applications/Codex.app/Contents/Resources/codex",
+                     "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"):
+            with self.subTest(path=path), patch.object(Path, "is_file", lambda p: p == Path(path)), \
+                    patch("os.access", return_value=True):
+                self.assertEqual(sysdeps.find_program("codex"), str(Path(path)))
+                self.assertEqual(sysdeps.find_program("claude"), "")
 
     def test_user_app(self):
-        binary = self.home / "Applications/Codex.app/Contents/Resources/codex"
+        binary = self.home / "Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
         binary.parent.mkdir(parents=True)
         binary.write_text("#!/bin/sh\necho codex-test\n", encoding="utf-8")
         original = Path.is_file
