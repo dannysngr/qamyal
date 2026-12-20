@@ -590,7 +590,6 @@ function pageTranslate() {
       <h2>Голоса для перевода и обучение RVC</h2>
       <div id="voice-models"></div>
     </section></div>`;
-  bindHelp($('#voice-settings'));
   const refreshVoices = interpretBox($('#ipb'));
   drawComps(pageGuard(), refreshVoices);
 }
@@ -2566,9 +2565,9 @@ function drawComps(gone, refreshVoices = null) {
       else if (running(x.id)) right = progress(jobOf(x.id), `data-stop="${x.id}"`);
       else if (x.id === 'browser') right = `<button class="btn sm primary" data-ext="1">${icon('screen')}Установить</button>`;
       else right = getBtn(`data-get="${x.id}"`, failed(x.id), x.size);
-      return `<div class="comp"><div><b class="ctitle">${esc(x.title)}</b> ${helpButton(x.id)}${x.need ? ' <span class="need">нужно</span>' : ''}
+      return `<div class="comp"><div><b class="ctitle">${esc(x.title)}</b> ${refreshVoices ? '' : helpButton(x.id)}${x.need ? ' <span class="need">нужно</span>' : ''}
         ${x.need ? `<div class="help">${esc(x.about)}</div>` : ''}
-        <div class="setting-help" id="hint-${x.id}" hidden>
+        <div ${refreshVoices ? 'class="voice-description"' : `class="setting-help" id="hint-${x.id}" hidden`}>
         ${x.need ? '' : `<div>${esc(x.about)}</div>`}
         ${x.parts?.length ? `<ul class="parts">${(x.parts || []).map(p => `<li><b>${esc(p.name)}</b> — <i>${esc(p.what)}</i>
           <span class="src">${p.size ? `<span>${esc(p.size)}</span> · ` : ''}<span translate="no">${esc(p.from)}</span></span></li>`).join('')}</ul>` : ''}
@@ -2585,7 +2584,7 @@ function drawComps(gone, refreshVoices = null) {
     } else $('#comps').innerHTML = `<h2><span>Модели и дополнения</span> ${helpButton('models')}</h2>
       <div class="setting-help" id="hint-models" hidden>Модели распознавания работают прямо на этом компьютере — записи никуда не уходят. Загрузку можно оставить: она идёт, даже если закрыть окно.</div>
       ${models.map(row).join('')}`;
-    for (const b of $$('#comps .setting-question, #voice-models .setting-question')) {
+    for (const b of $$('#comps .setting-question')) {
       const id = b.getAttribute('aria-controls');
       if (expanded.has(id)) {
         $('#' + id).hidden = false;

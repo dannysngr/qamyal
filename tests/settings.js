@@ -20,7 +20,8 @@ const config = { editor: 'claude' }, calls = [];
 ui['#settings'] = { addEventListener(type, fn) { this[type] = fn; } };
 const cli = ['claude', 'codex'].map(id => ({ id, title: id, ready: false }));
 const components = { items: [...cli, { id: 'speech', title: 'GigaAM', ready: true },
-  { id: 'voices', title: 'Ryan', ready: false }, { id: 'rvc', title: 'RVC', ready: true }] };
+  { id: 'voices', title: 'Ryan', about: 'Voice description', ready: false },
+  { id: 'rvc', title: 'RVC', about: 'Training description', ready: true }] };
 let refresh;
 const every = (ms, fn) => { refresh = fn; };
 async function api(url, patch) {
@@ -145,7 +146,6 @@ const render = eval(page + comps + '\npageSettings');
   const translate = code.slice(code.indexOf('function pageTranslate()'), code.indexOf('function pageRec()'));
   let updated = 0;
   const interpretBox = () => () => updated++;
-  ui['#voice-settings'] = { addEventListener(type, fn) { this[type] = fn; } };
   eval(page + comps + translate + '\npageTranslate()');
   await new Promise(resolve => setImmediate(resolve));
   assert.match(view.innerHTML, /id="ipb".*id="voice-settings".*id="voice-models"/s);
@@ -153,7 +153,8 @@ const render = eval(page + comps + '\npageSettings');
   assert.match(view.innerHTML, /<h2>Голоса для перевода и обучение RVC<\/h2>/);
   const voices = $('#voice-models');
   assert.match(voices.innerHTML, /Ryan.*data-get="voices".*RVC/s);
-  assert.doesNotMatch(voices.innerHTML, /GigaAM|whisper|codex|claude/i);
+  assert.match(voices.innerHTML, /Voice description.*Training description/s);
+  assert.doesNotMatch(voices.innerHTML, /GigaAM|whisper|codex|claude|setting-question|hidden|class="help"/i);
   assert.equal($('#voice-settings').hidden, false);
   assert.equal(updated, 0);
   components.jobs = { voices: { state: 'running', done: 10, total: 20 } };

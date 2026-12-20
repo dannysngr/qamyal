@@ -437,6 +437,7 @@ textarea.gloss { width: 100%; min-height: 56vh; font: 13.5px/1.55 Consolas, "Cas
 .settings-fold > summary:hover { color: var(--accent); }
 .settings-fold[open] > summary { margin-bottom: 10px; }
 #voice-settings { margin-top: 14px; }
+.voice-description { margin-top: 6px; font-size: 13px; line-height: 1.5; }
 #settings .whisper-options { grid-column: 1 / -1; }
 #settings .whisper-options > summary { font-size: 13px; color: var(--accent); }
 .form { display: grid; gap: 18px; max-width: 720px; }
