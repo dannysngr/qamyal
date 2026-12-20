@@ -213,7 +213,7 @@ def process(d: Path, s: dict) -> None:
         if SERVICES.get(job.get("service") or ""):
             hints = f"Это созвон через {SERVICES[job['service']]}.\n{hints}".strip()
         res = editor.edit(d, job["name"], a, b, {**s, "editor": mode}, progress, hints) \
-            if mode in ("claude", "codex", "openai") else editor.plain(a, read_json(drafts / "голоса-узнаны.json", {}))
+            if mode != "none" else editor.plain(a, read_json(drafts / "голоса-узнаны.json", {}))
         write_json(drafts / "итог-правка.json", res)
 
     def finish(progress):

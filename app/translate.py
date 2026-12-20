@@ -23,6 +23,15 @@ SYSTEM = """Ты — синхронный переводчик. Тебе даю�
 
 def available() -> bool:
     s = load_settings()
+    import editor
+    if s.get("editor") == "kimi_code":
+        from common import find_kimi, kimi_model
+        return bool(find_kimi() and kimi_model())
+    if s.get("editor") in editor.PROVIDERS:
+        return bool(editor.api_key(s, s["editor"]))
+    if s.get("editor") == "codex":
+        from common import find_codex
+        return bool(find_codex(s))
     if s.get("editor") == "none":
         return False
     if s.get("editor") == "claude":
@@ -144,15 +153,24 @@ class PhraseTranslator:
     def __init__(self, lang: str):
         self.lang = lang
         self.stream = None
+        self._sync_editor()
+
+    def _sync_editor(self):
         if load_settings().get("editor") == "claude":
-            self.stream = ClaudeStream(PHRASE_SYSTEM.format(lang=LANGS.get(lang, (lang,))[0]))
+            if self.stream is None:
+                self.stream = ClaudeStream(PHRASE_SYSTEM.format(lang=LANGS.get(self.lang, (self.lang,))[0]))
+        elif self.stream:
+            self.stream.close()
+            self.stream = None
 
     def warm(self):
         """Запустить заранее — пока человек только включает перевод."""
+        self._sync_editor()
         if self.stream and not self.stream.proc:
             self.stream.start()
 
     def __call__(self, text: str) -> str:
+        self._sync_editor()
         if self.stream:
             return self.stream.ask(text)
         return translate([text], self.lang)[0]

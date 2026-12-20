@@ -6,6 +6,7 @@ results/
 Проекты.json
 Цвета.json
 app/settings.json
+app/settings.json.*.tmp
 app/voice_mean.npy
 app/editor_cwd/
 app/.ui-profile/

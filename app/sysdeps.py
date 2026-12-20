@@ -321,6 +321,10 @@ def find_program(name: str, extra: list = ()) -> str:
     if IS_WIN:
         places += [home / "AppData/Local/Microsoft/WinGet/Links" / exe, Path(os.environ.get("APPDATA", "")) / "npm" / (name + ".cmd"),
                    Path(os.environ.get("LOCALAPPDATA", "")) / "Programs/OpenAI/Codex/bin" / exe]   # установщик Codex
+    if IS_WIN and name == "codex" and os.environ.get("LOCALAPPDATA"):
+        # Codex Desktop хранит CLI в каталоге версии, вне обычного PATH.
+        desktop = Path(os.environ["LOCALAPPDATA"]) / "OpenAI/Codex/bin"
+        places.extend(sorted(desktop.glob("*/codex.exe"), key=lambda p: p.stat().st_mtime, reverse=True))
     for p in places:
         if p and Path(p).exists():
             return str(p)

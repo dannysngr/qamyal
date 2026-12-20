@@ -106,6 +106,8 @@ def _mcp_config() -> str:
 def ask_claude(system: str, prompt: str, tools: bool = False, timeout: int = 120, model: str = "") -> str:
     """model — своя модель для быстрых вызовов (перевод — haiku); пусто — модель из настроек."""
     s = load_settings()
+    if s.get("editor") != "claude":
+        raise RuntimeError("Claude Code отключён в настройках")
     exe = find_claude(s)
     if not exe:
         raise RuntimeError("нет Claude Code")

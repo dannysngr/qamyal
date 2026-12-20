@@ -213,7 +213,7 @@ def timeline(project: str, s: dict, fresh: bool = False, peek: bool = False) -> 
         items = [x for x in out.get("items") or [] if isinstance(x, dict) and x.get("job") in meta and x.get("what")]
         return {"items": items, "at": time.time()}
 
-    data = _cached("хронология", project + "\n" + prompt, fresh, make, peek) or {"items": None}
+    data = _cached("хронология", editor.cache_id(s) + project + "\n" + prompt, fresh, make, peek) or {"items": None}
     return {**data, "records": meta, "project": project}
 
 
@@ -264,7 +264,7 @@ def week_digest(start: str, s: dict, fresh: bool = False, peek: bool = False) ->
     period = week_label(monday)
     prompt = "\n\n".join(blocks)
     system = WEEK_SYSTEM.format(user=s.get("user_name", "Дэни"), period=period)
-    data = _cached("неделя", system + prompt, fresh, lambda: {"text": editor.ask_text(system, prompt, s)}, peek)
+    data = _cached("неделя", editor.cache_id(s) + system + prompt, fresh, lambda: {"text": editor.ask_text(system, prompt, s)}, peek)
     return {**(data or {"text": None}), "label": period}
 
 

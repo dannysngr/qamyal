@@ -105,7 +105,7 @@ async function api(path, data, method) {
 }
 
 /** Запись упала на редактуре, потому что Claude не вошёл (то же, что claude_auth.is_auth_error). */
-const claudeAuthErr = e => /^claude.*(authenticate|oauth|\/login|not logged in)/i.test(e || '');
+const claudeAuthErr = e => ST?.editor === 'claude' && /^claude.*(authenticate|oauth|\/login|not logged in)/i.test(e || '');
 
 /** Вход в Claude Code: браузер со страницей входа открывает сама программа claude, здесь — ход и поле для кода. */
 async function claudeLogin() {
@@ -455,7 +455,7 @@ function interpretBox(el, compact = false) {
           <select class="input sm" id="ipv" title="Каким голосом звучит перевод">${voiceOpts(info.lang)}</select>
           <button class="btn sm" id="ipon" ${langs.length && info.translate && ((info.voices || {})[info.lang] || []).length ? '' : 'disabled'}>Включить</button></div>
         ${pipRow(info.lang)}${mineRow()}
-        <div class="small muted tip">${!info.translate ? 'Переводу нужен Claude Code или локальная модель (Настройки → «Кто делает итог»).'
+        <div class="small muted tip">${!info.translate ? 'Выберите доступного редактора для перевода (Настройки → «Кто делает итог»).'
           : !langs.length ? 'В системе нет голосов для перевода вслух.'
           : info.cable ? `Держите <b>${esc(info.key)}</b> и говорите по-русски — собеседники услышат перевод. В программе созвона выберите микрофон <b translate="no">${esc(h.pick)}</b>.`
           : `Нет виртуального кабеля <b translate="no">${esc(h.name)}</b> · <span translate="no">${esc(h.url)}</span><br><span>Без кабеля перевод звучит только в ваших динамиках — для проверки.</span>`}</div></div>`;
@@ -624,7 +624,7 @@ function pageRec() {
           <label class="lbl" for="llang">Язык разговора</label>
           <select class="input" id="llang">${liveLangOptions(cfg.live_lang || 'ru', trInfo)}</select>
           <label class="lbl" for="ltr">Субтитры</label>
-          <select class="input" id="ltr" ${trInfo.available ? '' : 'disabled title="Переводу нужен Claude Code или локальная модель"'}>${trOptions(cfg.live_translate || '', trInfo)}</select>
+          <select class="input" id="ltr" ${trInfo.available ? '' : 'disabled title="Выберите доступного редактора для перевода"'}>${trOptions(cfg.live_translate || '', trInfo)}</select>
           <div class="small muted tip" id="llhelp" style="grid-column:1/-1"></div>
         </div></div>
       ${scr.supported ? `<div class="field"><label class="switch"><input type="checkbox" id="rscr" ${cfg.rec_screen ? 'checked' : ''}><i></i>
@@ -1060,7 +1060,7 @@ function pageLib() {
     } catch { /* ничего */ }
   }
   function renderQA(items, pending) {
-    $('#aqa').innerHTML = (items.length && !pending ? `<button class="btn ghost sm qa-clear" id="aclr" title="Очистить историю вопросов — Claude начнёт разговор заново">${icon('trash')}Очистить</button>` : '') +
+    $('#aqa').innerHTML = (items.length && !pending ? `<button class="btn ghost sm qa-clear" id="aclr" title="Очистить историю вопросов — редактор начнёт разговор заново">${icon('trash')}Очистить</button>` : '') +
       qaList(items, x => `<div class="a">${fmtAnswer(x.a, titles)}</div>`, pending) +
       (pending ? `<div><div class="q">${esc(pending)}</div><div class="thinking">Читаю все расшифровки и думаю…</div></div>` : '');
     const clr = $('#aclr');
@@ -1770,7 +1770,7 @@ function weekTab(box, lists, gone) {
       <select class="input" id="ws">${lists.weeks.map(w => `<option value="${w.start}" ${w.start === start ? 'selected' : ''}>${w.label} · ${w.count} ${plural(w.count, 'запись', 'записи', 'записей')}</option>`).join('')}</select>
       <div class="grow"></div><button class="btn" id="wr" hidden>${icon('refresh')}Заново</button>
       <button class="btn" id="ww" hidden>${icon('word')}Открыть в Word</button><button class="btn primary" id="wc" hidden>${icon('copy')}Копировать</button></div>
-    <div class="muted small tip ins-tip">Итог собирает Claude из кратких содержаний, решений и задач созвонов недели — только сказанное и решённое. Отметки «сделано» берутся со страницы «Задачи».</div>
+    <div class="muted small tip ins-tip">Итог собирает редактор из кратких содержаний, решений и задач созвонов недели — только сказанное и решённое. Отметки «сделано» берутся со страницы «Задачи».</div>
     <div id="wbody"></div></div>`;
   const body = $('#wbody', box), tools = $$('#wr, #ww, #wc', box);
   const load = async mode => {
@@ -1978,7 +1978,7 @@ async function pageGlossary() {
     box.innerHTML = `<div class="ins-bar"><h2 style="margin:0">Предложения из записей</h2><div class="grow"></div>
         ${s.at && !busy ? `<span class="muted small">искали ${new Date(s.at * 1000).toLocaleDateString('ru-RU')}</span>` : ''}
         <button class="btn" id="gfind" ${busy ? 'disabled' : ''}>${icon('search')}${busy ? 'Ищу — это до пары минут…' : 'Поискать в записях'}</button></div>
-      <div class="muted small tip ins-tip">Claude просматривает последние расшифровки и предлагает термины, названия и имена, которые GigaAM пишет с ошибками. Добавлять или нет — решаете вы.</div>
+      <div class="muted small tip ins-tip">Редактор просматривает последние расшифровки и предлагает термины, названия и имена, которые GigaAM пишет с ошибками. Добавлять или нет — решаете вы.</div>
       ${s.items.length ? `<div class="sugg-list">${s.items.map((x, i) => `<div class="sugg-row"><div class="grow"><b>${esc(x.term)}</b>${x.note ? ` <span class="muted">(${esc(x.note)})</span>` : ''}
           ${x.errors.length ? `<div class="err">GigaAM пишет: ${esc(x.errors.join(', '))}</div>` : ''}</div>
           <button class="btn sm" data-sa="${i}">Добавить</button><button class="btn sm ghost" data-sd="${i}">Не надо</button></div>`).join('')}</div>`
@@ -2010,21 +2010,76 @@ async function pageSettings() {
   try { r = await api('/api/settings'); } catch (e) { return fail(e); }
   if (gone()) return;
   const s = r.settings, d = r.devices, cx = r.codex || {};
+  const keyLinks = {
+    gemini: 'https://aistudio.google.com/apikey',
+    groq: 'https://console.groq.com/keys',
+    openrouter: 'https://openrouter.ai/settings/keys'
+  };
   view.innerHTML = `<div class="page"><div class="head"><h1>Настройки</h1></div>
-    <div class="card comps" id="comps" hidden></div><div class="card"><div class="form">
+    <div class="card"><div class="form">
     <div class="row"><label>Ваше имя</label><div><input class="input" id="un" value="${esc(s.user_name)}" style="max-width:280px">
       <div class="help">Так вас подписывает редактор; по нему же собираются «Мои задачи».</div></div></div>
-    <div class="row"><label>Кто делает итог</label><div>
-      <label class="radio"><input type="radio" name="ed" value="claude" ${s.editor === 'claude' ? 'checked' : ''}><span><b>Claude Code</b> (подписка Claude)<br><span class="help">Текст расшифровки (не звук) уходит в Claude.</span></span></label>
-      <label class="radio"><input type="radio" name="ed" value="codex" ${s.editor === 'codex' ? 'checked' : ''} ${cx.installed ? '' : 'disabled'}><span><b>Codex</b> (подписка ChatGPT)<br><span class="help">Текст расшифровки (не звук) уходит в ChatGPT.</span>
-        ${!cx.installed ? '<div class="help err" style="color:var(--rec)">Codex на этом компьютере не установлен.</div>'
-          : !cx.logged_in ? `<div style="margin-top:6px"><button class="btn sm" id="cxl">Войти в ChatGPT</button> <span class="help">откроется браузер, вход — на сайте OpenAI</span></div>` : ''}</span></label>
-      <label class="radio"><input type="radio" name="ed" value="openai" ${s.editor === 'openai' ? 'checked' : ''}><span><b>Локальная модель</b> (Ollama, LM Studio)<br><span class="help">Всё на компьютере, но на этом ноутбуке медленно и слабее.</span>
+    <div class="row"><label for="editor-choice">Кто делает итог</label><div>
+      <select id="editor-choice" class="input" style="width:100%;max-width:420px">
+        <option value="claude" translate="no">Claude</option>
+        <option value="codex" translate="no" ${cx.installed ? '' : 'disabled'}>ChatGPT</option>
+        ${Object.entries(r.providers || {}).map(([id, p]) => `<option value="${id}" translate="no">${esc(p.name)}</option>`).join('')}
+        <option value="openai">Локальная модель</option>
+        <option value="none">Без редактора</option>
+      </select>
+      ${!cx.installed ? '<div class="help err">Codex на этом компьютере не установлен.</div>' : ''}
+      <div class="help" data-info="claude" hidden>Claude Code <span>(подписка Claude)</span><br>Текст расшифровки (не звук) уходит в Claude.
+        <div style="margin-top:6px"><button class="btn sm" id="claude-sign-in">Войти в Claude</button></div>
+      </div>
+      <div class="help" data-info="codex" hidden><span>Codex доступен и на бесплатном тарифе ChatGPT Free. Лимиты зависят от тарифа.</span><br>Текст расшифровки (не звук) уходит в ChatGPT.
+        ${cx.installed && !cx.logged_in ? `<div style="margin-top:6px"><button class="btn sm" id="cxl">Войти в ChatGPT</button> <span class="help">откроется браузер, вход — на сайте OpenAI</span></div>` : ''}
+      </div>
+      <div id="kimi-options" style="max-width:420px;margin-top:8px" hidden>
+        <label class="help" for="kimi-method">Способ подключения</label>
+        <select id="kimi-method" class="input" style="width:100%">
+          <option value="kimi_code">Аккаунт Kimi Code</option>
+          <option value="kimi">Ключ API</option>
+        </select>
+        <div data-info="kimi_code" hidden>
+          <div class="help">Текст расшифровки отправляется в Kimi. Нужен тариф с доступом к Kimi Code.</div>
+          <a id="kimi-install" href="https://www.kimi.com/code/docs/en/kimi-code-cli/guides/getting-started.html" target="_blank" rel="noopener noreferrer">Установить Kimi Code</a>
+          <div id="kimi-actions" hidden>
+            <div class="help">Откройте ссылку из окна Kimi Code и подтвердите вход на сайте.</div>
+            <button class="btn sm" id="kimi-login">Войти в Kimi</button>
+            <button class="btn sm" id="kimi-check">Проверить доступ</button>
+            <div class="help" id="kimi-result" role="status"></div>
+          </div>
+        </div>
+      </div>
+      ${Object.entries(r.providers || {}).map(([id, p]) => `
+        <div data-info="${id}" data-provider="${id}" style="margin:4px 0 12px;max-width:420px" hidden>
+          ${p.free_models?.length ? `
+            <div class="help">Текст отправляется в облако. Для бесплатных запросов используйте ключ бесплатного тарифа. На платном тарифе возможны списания.</div>
+            ${id === 'gemini' ? '<div class="help">На бесплатном тарифе Google может использовать данные для улучшения продуктов. Не отправляйте конфиденциальные записи.</div>' : ''}
+            ${id === 'openrouter' ? '<div class="help">OpenRouter выбирает бесплатную модель для каждого запроса. Текст получает её провайдер.</div>' : ''}
+            ${id === 'groq' ? '<div class="help">Для длинных записей может не хватить минутного лимита токенов.</div>' : ''}
+            <label><span class="help">Модель</span>
+              <select class="input" data-model translate="no" style="width:100%">
+                ${p.free_models.map(m => `<option value="${esc(m)}" ${(s[id + '_model'] || p.model) === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}
+              </select></label>
+            <a href="${keyLinks[id]}" target="_blank" rel="noopener noreferrer">Получить ключ API</a>`
+            : `<div class="help">Текст расшифровки отправляется выбранному сервису. API оплачивается отдельно.</div>
+              <label><span class="help">Модель</span>
+                <input class="input" data-model value="${esc(s[id + '_model'] || p.model)}"></label>`}
+          <div class="help">Ключ хранится в settings.json открытым текстом. Можно использовать переменную окружения <code translate="no">${p.env}</code></div>
+          <input class="input" data-key type="password" autocomplete="new-password" placeholder="${p.ready ? 'Ключ задан' : 'Ключ API'}">
+          <button class="btn sm" data-save>Сохранить ключ</button>
+          ${p.free_models?.length ? `<button class="btn sm" data-check ${p.ready ? '' : 'disabled'}>Проверить доступ</button>
+            <div class="help" data-result role="status"></div>` : ''}
+          <button class="btn sm" data-remove ${p.saved ? '' : 'hidden'}>Удалить ключ</button>
+        </div>`).join('')}
+      <div data-info="openai" hidden>
+        <div class="help">Ollama, LM Studio</div>
         <div id="localcfg" style="display:${s.editor === 'openai' ? 'grid' : 'none'};grid-template-columns:1fr 160px;gap:4px 8px;margin-top:8px">
           <span class="help">Адрес программы с моделью</span><span class="help">Модель</span>
           <input class="input" id="ou" value="${esc(s.openai_url)}"><input class="input" id="om" value="${esc(s.openai_model)}">
-          <span class="help" style="grid-column:1/-1">Обычно: Ollama — <code translate="no">http://localhost:11434/v1</code>, LM Studio — <code translate="no">http://localhost:1234/v1</code>.</span></div></span></label>
-      <label class="radio"><input type="radio" name="ed" value="none" ${s.editor === 'none' ? 'checked' : ''}><span><b>Без редактора</b><br><span class="help">Ничего не уходит с компьютера: итог — черновик GigaAM с заменами из словаря. Вопросы и письма недоступны.</span></span></label></div></div>
+          <span class="help" style="grid-column:1/-1">Обычно: Ollama — <code translate="no">http://localhost:11434/v1</code>, LM Studio — <code translate="no">http://localhost:1234/v1</code>.</span></div></div>
+      <div class="help" data-info="none" hidden>Ничего не уходит с компьютера: итог — черновик GigaAM с заменами из словаря. Вопросы и письма недоступны.</div></div></div>
     <div class="row"><label>Второй черновик</label><div><label class="switch"><input type="checkbox" id="wh" ${s.whisper ? 'checked' : ''}><i></i>Распознавать ещё и Whisper</label>
       <div class="help">Лучше английские слова и имена. Без него обработка почти вдвое быстрее.</div></div></div>
     <div class="row"><label>Суфлёр</label><div><label class="switch"><input type="checkbox" id="pf" ${s.prompter !== false ? 'checked' : ''} ${s.editor === 'claude' ? '' : 'disabled'}><i></i>Подсказывать ответы во время записи</label>
@@ -2040,6 +2095,7 @@ async function pageSettings() {
     <div class="row"><label>Подключение MCP</label><div id="mcp"></div></div>
     <div class="row"><label>Где лежат записи</label><div><code>${esc(r.paths.jobs)}</code> <button class="btn sm" id="of" style="margin-left:8px">${icon('folder')}Открыть</button></div></div>
   </div></div>
+  <div class="card comps" id="comps" style="margin-top:14px" hidden></div>
   <div class="card" style="margin-top:14px"><h2>Проекты</h2>
     <div class="muted small tip" style="margin-bottom:10px">По описанию ИИ решает, к какому проекту относится разговор. Новые проекты он добавляет сам; здесь их можно переименовать, уточнить описание или удалить (у записей пометка снимется).</div>
     <div id="plist" style="display:grid;gap:8px"></div>
@@ -2059,10 +2115,106 @@ async function pageSettings() {
   $('#psave').onclick = () => api('/api/projects', { items: projs }).then(x => {
     projs = x.projects.map(p => ({ ...p, old: p.name })); drawProjects(); $('#psave').disabled = true; toast('Проекты сохранены');
   }).catch(fail);
-  const put = (patch, msg) => api('/api/settings', patch).then(() => toast(msg || 'Сохранено')).catch(fail);
+  let pending = Promise.resolve();
+  const put = (patch, msg, saved, rollback) => {
+    pending = pending.then(() => api('/api/settings', patch)).then(result => {
+      Object.assign(s, result.settings);
+      if (saved && !gone()) saved();
+      toast(msg || 'Сохранено');
+    }).catch(e => {
+      if (rollback && !gone()) rollback();
+      fail(e);
+    });
+  };
   let t1;
   $('#un').oninput = e => { clearTimeout(t1); t1 = setTimeout(() => put({ user_name: e.target.value.trim() || 'Дэни' }), 600); };
-  $$('[name=ed]').forEach(x => x.onchange = () => { $('#localcfg').style.display = x.value === 'openai' ? 'grid' : 'none'; put({ editor: x.value }); });
+  const kimiMethod = $('#kimi-method');
+  kimiMethod.value = s.kimi_connection || (s.editor === 'kimi' ? 'kimi' : 'kimi_code');
+  function kimiStatus(info) {
+    $('#kimi-install').hidden = !!info?.installed;
+    $('#kimi-actions').hidden = !info?.installed;
+    $('#kimi-result').textContent = info?.model ? window.tr('Модель аккаунта') + ' · ' + info.model : '';
+  }
+  kimiStatus(r.kimi);
+  $('#kimi-login').onclick = async () => {
+    try {
+      await api('/api/kimi-login', {});
+      for (let i = 0; i < 60 && !gone(); i++) {
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        if (gone() || $('#kimi-options').hidden || kimiMethod.value !== 'kimi_code') return;
+        const info = await api('/api/kimi-status');
+        if (info.model) { kimiStatus(info); break; }
+      }
+    } catch (e) { fail(e); }
+  };
+  $('#kimi-check').onclick = async e => {
+    const button = e.currentTarget, result = $('#kimi-result');
+    button.disabled = true;
+    result.textContent = 'Проверяем доступ…';
+    try {
+      await api('/api/kimi-check', {});
+      result.textContent = 'Kimi Code ответил на тестовый запрос.';
+    } catch (err) { result.textContent = err.message; }
+    finally { button.disabled = false; }
+  };
+  function showEditor(mode) {
+    const kimi = mode === 'kimi_code' || mode === 'kimi';
+    $('#editor-choice').value = kimi ? 'kimi' : mode;
+    $('#kimi-options').hidden = !kimi;
+    if (kimi) kimiMethod.value = mode;
+    $('#localcfg').style.display = mode === 'openai' ? 'grid' : 'none';
+    $('#pf').disabled = mode !== 'claude';
+    $('#pf').checked = mode === 'claude' && s.prompter !== false;
+    $$('[data-info]').forEach(box => box.hidden = box.dataset.info !== mode);
+  }
+  showEditor(s.editor);
+  let selection = 0;
+  $('#editor-choice').onchange = kimiMethod.onchange = () => {
+    const chosen = $('#editor-choice').value;
+    const n = ++selection, mode = chosen === 'kimi' ? kimiMethod.value : chosen;
+    showEditor(mode);
+    put({ editor: mode }, null, () => {
+      if (ST) {
+        ST.editor = mode;
+        if (mode !== 'claude') ST.claude = null;
+      }
+    }, () => { if (n === selection) showEditor(s.editor); });
+  };
+  $$('[data-provider]').forEach(box => {
+    const id = box.dataset.provider, model = $('[data-model]', box), key = $('[data-key]', box);
+    const check = $('[data-check]', box), result = $('[data-result]', box);
+    if (check) {
+      key.oninput = () => { result.textContent = ''; check.disabled = !!key.value || !r.providers[id].ready; };
+      check.onclick = async () => {
+        check.disabled = true;
+        result.textContent = 'Проверяем доступ…';
+        try {
+          await pending;
+          await api('/api/provider-check', { provider: id });
+          result.textContent = 'Сервис ответил на тестовый запрос.';
+        } catch (err) { result.textContent = err.message; }
+        finally { check.disabled = !!key.value || !r.providers[id].ready; }
+      };
+    }
+    model.onchange = () => {
+      if (result) result.textContent = '';
+      model.value = model.value.trim() || r.providers[id].model;
+      put({ [id + '_model']: model.value }, null, null, () => model.value = s[id + '_model'] || r.providers[id].model);
+    };
+    $('[data-save]', box).onclick = () => {
+      const value = key.value.trim();
+      if (!value) return toast('Укажите ключ API');
+      put({ [id + '_key']: value }, null, () => {
+        key.value = '';
+        key.placeholder = 'Ключ задан';
+        r.providers[id].ready = true;
+        if (check) check.disabled = false;
+        $('[data-remove]', box).hidden = false;
+      });
+    };
+    $('[data-remove]', box).onclick = () => put({ [id + '_key']: '' }, null, pageSettings);
+  });
+  $('#claude-sign-in').onclick = () => claudeLogin();
   if ($('#cxl')) $('#cxl').onclick = e => { e.preventDefault(); api('/api/codex-login', {}).then(() => toast('Войдите в ChatGPT в открывшемся окне, потом откройте настройки заново')).catch(fail); };
   $('#ou').onchange = e => put({ openai_url: e.target.value.trim() });
   $('#om').onchange = e => put({ openai_model: e.target.value.trim() });
@@ -2194,7 +2346,7 @@ async function pageAbout() {
   const s = a.stats, m = a.machine, num = n => Math.round(n).toLocaleString('ru-RU');
   const tile = (n, label) => `<div class="ab-tile"><b>${n}</b><span>${label}</span></div>`;
   const days = s.first ? Math.max(1, Math.round((Date.now() / 1000 - s.first) / 86400)) : 0;
-  const editor = { claude: 'Claude Code (Anthropic) сверяет два черновика слово за словом и пишет чистый текст, краткое содержание, решения и задачи',
+  const editor = { gemini: 'Gemini', groq: 'Groq', openrouter: 'OpenRouter', kimi_code: 'Kimi Code', kimi: 'Kimi', deepseek: 'DeepSeek', claude: 'Claude Code (Anthropic) сверяет два черновика слово за словом и пишет чистый текст, краткое содержание, решения и задачи',
     codex: 'Codex (ChatGPT) сверяет два черновика слово за словом и пишет чистый текст, краткое содержание, решения и задачи',
     openai: 'Локальная модель сверяет два черновика слово за словом и пишет чистый текст, краткое содержание, решения и задачи',
     none: 'Без редактора: итог — черновик GigaAM с заменами из словаря' }[a.models.editor] || '';

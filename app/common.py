@@ -4,6 +4,7 @@ import json
 import os
 import re
 import time
+import threading
 from pathlib import Path
 
 from sysdeps import IS_WIN, default_threads, find_program, gui_python, pid_alive, records_dir, spawn_detached  # noqa: F401
@@ -44,14 +45,14 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")  # модели уже скачан
 
 DEFAULT_SETTINGS = {
     # Кто сводит черновики в итог: "claude" — Claude Code по подписке,
-    # "codex" — ChatGPT по подписке через Codex CLI от OpenAI,
+    # "codex" — ChatGPT через Codex CLI от OpenAI,
     # "openai" — локальная модель через Ollama / LM Studio, "none" — без редактора
     # (итог = текст GigaAM с заменами из словаря, ничего не уходит с компьютера).
     "editor": "claude",
     "claude_exe": "",                        # пусто = искать сам (~/.local/bin, PATH, Homebrew)
     "claude_model": "",                      # пусто = модель по умолчанию в подписке
     "codex_exe": "",                         # пусто = искать сам (tools\codex, PATH, npm)
-    "codex_model": "",                       # пусто = модель по умолчанию в подписке ChatGPT
+    "codex_model": "",                       # пусто = модель по умолчанию в аккаунте ChatGPT
     "openai_url": "http://localhost:11434/v1",
     "openai_model": "qwen3:14b",
     "whisper": True,                         # второй черновик (английские слова, имена)
@@ -122,11 +123,34 @@ def find_claude(s: dict) -> str:
 
 
 def find_codex(s: dict) -> str:
-    """Где лежит Codex CLI (ChatGPT по подписке); пустая строка — не установлен."""
+    """Где лежит Codex CLI (аккаунт ChatGPT); пустая строка — не установлен."""
     exe = s.get("codex_exe")
     if exe and Path(exe).exists():
         return exe
     return find_program("codex", [ROOT / "tools" / "codex" / ("codex.exe" if IS_WIN else "codex")])
+
+
+def find_kimi() -> str:
+    return find_program("kimi", [Path.home() / ".kimi-code" / "bin" / ("kimi.exe" if IS_WIN else "kimi")])
+
+
+def kimi_home() -> Path:
+    return Path(os.environ.get("KIMI_CODE_HOME") or Path.home() / ".kimi-code")
+
+
+def kimi_model() -> str:
+    """Используем только модели аккаунта Kimi Code, даже если в CLI выбран другой провайдер."""
+    import tomllib
+    home = kimi_home()
+    try:
+        config = tomllib.loads((home / "config.toml").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    models = [m for m in config.get("models", {}) if m.startswith("kimi-code/")]
+    default = config.get("default_model")
+    if default in models:
+        return default
+    return next(iter(models), "")
 
 
 def codex_home() -> Path:
@@ -138,8 +162,12 @@ def codex_status(s: dict) -> dict:
     return {"installed": bool(exe), "logged_in": bool(exe) and (codex_home() / "auth.json").exists()}
 
 
+settings_lock = threading.RLock()
+
+
 def save_settings(s: dict) -> None:
-    SETTINGS.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+    with settings_lock:
+        write_json(SETTINGS, s, indent=2)
 
 
 def fmt_time(sec: float) -> str:

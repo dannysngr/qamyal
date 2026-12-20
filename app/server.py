@@ -11,6 +11,7 @@ from bottle import request, response, static_file
 
 import editor
 import render
+from common import settings_lock, find_kimi, kimi_model
 from common import (APP, GLOSSARY, INCOMING, JOBS, SERVICES, STAGE_LABEL, TASKS_STATE, backup, codex_status, create_job, eta,
                     versions_dir,
                     find_codex, find_job, parse_time, projects_of, set_projects,
@@ -159,8 +160,9 @@ def state():
     import components
     st = rec.status()
     st.pop("live_segments", None)
-    s = load_settings()
-    components.claude_appeared(s)
+    with settings_lock:
+        s = load_settings()
+        components.claude_appeared(s)
     dl = components.running()
     open_tasks = 0
     done_map = read_json(TASKS_STATE, {})
@@ -184,6 +186,8 @@ def state():
 def requeue_claude_errors() -> int:
     """Записи, которые не прошли редактуру из-за входа в Claude, — снова в очередь."""
     import claude_auth
+    if load_settings()["editor"] != "claude":
+        return 0
     n = 0
     for d, j in list_jobs():
         if j.get("status") == "error" and claude_auth.is_auth_error(j.get("error", "")):
@@ -706,7 +710,10 @@ def job_action(jid, action):
     d = job_or_404(jid)
     j = read_job(d)
     if action == "retry":
-        update_job(d, status="queued", error="", attempts={})
+        if j.get("status") != "error":
+            bottle.abort(409, "Запись уже в обработке или готова")
+        mode = j.get("editor") if "edit" in j.get("done", []) else load_settings()["editor"]
+        update_job(d, status="queued", error="", attempts={}, editor=mode or load_settings()["editor"])
     elif action == "redo":
         # заново: узнавание голосов (база могла пополниться), редактура и оформление
         backup(d, "свести итог заново")
@@ -1151,7 +1158,11 @@ def settings_get():
     except Exception as e:  # noqa: BLE001
         devs = {"mics": [], "default_mic": "", "error": str(e)}
     s = load_settings()
-    return {"settings": s, "devices": devs, "codex": codex_status(s), "services": SERVICES,
+    providers = {pid: {"name": name, "model": model, "env": env, "ready": bool(editor.api_key(s, pid)),
+                       "free_models": editor.FREE_MODELS.get(pid, []),
+                       "saved": bool(s.get(pid + "_key"))}
+                 for pid, (name, _, model, env) in editor.PROVIDERS.items()}
+    return {"kimi": kimi_status(), "settings": public_settings(s), "providers": providers, "devices": devs, "codex": codex_status(s), "services": SERVICES,
             "skype_probe": IS_WIN,                 # подсказки Skype для бизнеса есть только в Windows
             "screen": {"supported": screen_supported(), "monitors": screen_monitors()},
             "translate": translate_info(),
@@ -1164,6 +1175,42 @@ def translate_info() -> dict:
     from live import live_whisper
     return {"available": translate.available(), "langs": {k: v[1] for k, v in translate.LANGS.items()},
             "whisper": bool(live_whisper()), "whisper_model": Path(live_whisper()).name.split("faster-whisper-")[-1]}
+
+
+@app.get("/api/kimi-status")
+def kimi_status():
+    return {"installed": bool(find_kimi()), "model": kimi_model()}
+
+
+@app.post("/api/provider-check")
+def provider_check():
+    pid = body().get("provider")
+    if not isinstance(pid, str) or pid not in editor.FREE_MODELS:
+        bottle.abort(400, "Неизвестный редактор")
+    settings = {**load_settings(), "editor": pid, "_check_access": True}
+    try:
+        editor.ask_text("Reply with OK only.", "Connection test", settings)
+    except editor.EditorError as exc:
+        bottle.abort(502, str(exc))
+    return {"ok": True}
+
+
+@app.post("/api/kimi-check")
+def kimi_check():
+    try:
+        answer = editor.ask_text("Reply with OK only.", "Connection test", {"editor": "kimi_code"})
+    except editor.EditorError as exc:
+        bottle.abort(502, str(exc))
+    return {"ok": bool(answer)}
+
+
+@app.post("/api/kimi-login")
+def kimi_login():
+    exe = find_kimi()
+    if not exe:
+        bottle.abort(400, "Kimi Code не установлен")
+    open_console([exe, "login"], "Kimi Code - Qamyal")
+    return {"ok": True}
 
 
 @app.post("/api/codex-login")
@@ -1193,14 +1240,44 @@ def claude_link_set():
 
 @app.post("/api/settings")
 def settings_set():
+    with settings_lock:
+        return apply_settings(body())
+
+
+def public_settings(s):
+    return {k: v for k, v in s.items() if not k.endswith("_key")}
+
+
+def apply_settings(patch):
     s = load_settings()
+    if "editor" in patch:
+        mode = patch["editor"]
+        if not isinstance(mode, str) or mode not in editor.EDITORS:
+            bottle.abort(400, "Неизвестный редактор")
+        if mode in ("kimi", "kimi_code"):
+            s["kimi_connection"] = mode
+        s.pop("claude_pending", None)
+        s.pop("codex_pending", None)
+    for pid in editor.PROVIDERS:
+        for field in (pid + "_model", pid + "_key"):
+            if field in patch:
+                value = patch[field]
+                if not isinstance(value, str) or (value.strip() and not re.fullmatch(r"[!-~]{1,2048}", value.strip())):
+                    bottle.abort(400, "Проверьте модель и ключ API")
+                if (field == pid + "_model" and pid in editor.FREE_MODELS and value.strip()
+                        and value.strip() not in editor.FREE_MODELS[pid]):
+                    bottle.abort(400, "Выберите модель из списка")
+                if value.strip():
+                    s[field] = value.strip()
+                else:
+                    s.pop(field, None)
     allowed = {"editor", "claude_model", "codex_model", "openai_url", "openai_model", "whisper", "user_name",
                "notify", "theme", "lang", "rec_source", "rec_live", "rec_service", "mic_device", "mini_top",
                "rec_screen", "rec_screen_quality", "rec_screen_monitor", "prompter",
                "live_lang", "live_translate", "interpret_lang", "interpret_voice"}
-    s.update({k: v for k, v in body().items() if k in allowed})
+    s.update({k: v for k, v in patch.items() if k in allowed})
     save_settings(s)
-    return {"settings": s}
+    return {"settings": public_settings(s)}
 
 
 _mini_lock = threading.Lock()
